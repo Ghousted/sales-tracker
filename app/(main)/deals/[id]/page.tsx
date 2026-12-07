@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { deleteDeal } from "@/app/actions";
 import ConfirmButton from "@/components/ConfirmButton";
-import { DealForm } from "@/components/Forms";
+import { DealEditForm } from "@/components/Forms";
 import Notes from "@/components/Notes";
 import { getDeal, listContacts } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
@@ -39,7 +39,7 @@ export default async function DealPage({
       </div>
       <div className="grid-2">
         <div>
-          <DealForm deal={deal} contacts={contacts} error={error} />
+          <DealEditForm deal={deal} contacts={contacts} error={error} />
           <p className="crumb" style={{ marginTop: 8 }}>
             Created {formatDateTime(deal.created_at)} · Updated {formatDateTime(deal.updated_at)}
             {deal.lead_id && (

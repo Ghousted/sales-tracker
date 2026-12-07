@@ -1,40 +1,60 @@
 # Sales Tracker
 
-A small, password-protected sales tracker: a drag-and-drop pipeline board, a deals table, a leads table, contacts, and notes on every record. Built with Next.js and Postgres (Neon), made to deploy on Vercel.
+A small, password-protected sales tracker for a multi-branch software business. Built with Next.js and Postgres (Neon), deployed on Vercel.
 
 ## What's inside
 
-- **Pipeline**: deals as cards across the stages Qualified, Free review, Recap & scope, Proposal, Negotiation, Won, and Lost. Drag a card to move it, or use the dropdown on the card (handy on phones). Shows open pipeline value, win rate, and overdue next steps.
-- **Deals**: a searchable, sortable table with stage and tier filters.
-- **Leads**: early-stage companies before they become deals. Use **Convert to deal** when a lead qualifies.
-- **Contacts**: people, with their role, company, and preferred channel, plus their linked deals and leads.
+- **Pipeline**: deals as cards across the stages Qualified, Free audit, Paid discovery, Build proposal, Negotiation, Won, and Lost. Drag a card to move it, or use the dropdown on the card (handy on phones).
+- **Deals**: a searchable, sortable table with stage and tier filters, and a deal type (Paid discovery, Custom build, Retainer, Expansion).
+- **Leads**: companies before they become deals, with phone, website, branches, fit score, buying signals, and a short brief. **Convert to deal** starts a deal at the Free audit stage.
+- **Calls**: a cold-call queue, best fit first, with click-to-call numbers and a **Log call** form that records the outcome, updates the lead's status, and sets the next step.
+- **Contacts**: people, with role, company, preferred channel, and their linked deals and leads.
+- **Scripts**: editable cold call, gatekeeper, voicemail, objection, email, LinkedIn, follow-up, audit, discovery, and retainer scripts, with a copy button.
+- **Playbook**: the five-stage sales playbook, with live counts from the tracker.
 - **Notes**: a dated notes log on every deal, lead, and contact.
 
-Tables are created automatically on first use, so there is no migration step.
+New records are added in pop-up forms. Tables and starter scripts are created automatically on first use, and older data is migrated to the new stage names.
+
+A lead marked **Do not contact** never appears in the call queue, and the API will not add it again.
+
+## Leads API (for research agents)
+
+Set `LEADS_API_TOKEN` (20+ random characters) in Vercel. Send it as a bearer token.
+
+**Add leads**: `POST /api/leads` with one lead, an array, or `{ "leads": [...] }` (up to 100 per request).
+
+```bash
+curl -X POST https://YOUR-APP.vercel.app/api/leads \
+  -H "Authorization: Bearer $LEADS_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"leads":[{"company":"Example Clinics","website":"example.com","phone":"02 8123 4567",
+       "branches":6,"city":"Taguig","tier":"Tier 1 - Healthcare","fit_score":80,
+       "signals":"Opened a new branch","brief":"Clinic chain; likely stock issues",
+       "source_url":"https://example.com/branches"}]}'
+```
+
+Fields: `company` (required), `website`, `phone`, `city`, `branches`, `tier`, `source`, `source_url`, `signals`, `brief`, `fit_score` (0-100), `next_step`, `next_date` (YYYY-MM-DD), `status`. Unknown tiers or sources are ignored. Leads with the same company name or website domain as an existing lead are skipped, and the response says why.
+
+**List leads**: `GET /api/leads` (optionally `?status=Do%20not%20contact`) returns id, company, website, phone, status, and source, so an agent can avoid duplicates.
+
+Only collect published business contact details, and keep the source URL for every lead.
 
 ## Deploy on Vercel
 
-1. **Put the code on GitHub.** Create a new, private repository and push this folder to it.
-2. **Import it in Vercel.** In Vercel, choose to add a new project, import the repository, and keep the detected Next.js settings. The first deploy may show the login page with a setup message, which is expected until the next steps are done.
-3. **Add a database.** In the project's Storage section, create a Neon Postgres database and connect it to the project. This adds `DATABASE_URL` to the project's environment variables.
-4. **Add two environment variables** in the project settings:
-   - `APP_PASSWORD`: the password you and your team will use to sign in.
-   - `SESSION_SECRET`: a long random string, 32 characters or more. One way to make one: run `openssl rand -hex 32` in a terminal.
-5. **Redeploy** so the new variables take effect, then open the site and sign in.
-
-Changing `APP_PASSWORD` later signs everyone out.
+1. Import the GitHub repository into Vercel and keep the detected Next.js settings.
+2. Connect a Neon Postgres database. This sets `DATABASE_URL`.
+3. Add `APP_PASSWORD`, `SESSION_SECRET` (32+ random characters), and optionally `LEADS_API_TOKEN`.
+4. Redeploy and sign in. Changing `APP_PASSWORD` signs everyone out.
 
 ## Run it on your computer
 
 ```bash
 npm install
-cp .env.example .env.local   # then fill in the three values
+cp .env.example .env.local   # then fill in the values
 npm run dev
 ```
 
-Open http://localhost:3000.
-
 ## Notes
 
-- Keep the repository private. The data lives in the database, not in the code, but the app is yours.
+- Keep the repository private.
 - Do not store patient or staff medical records here. This tracker is for sales information only.

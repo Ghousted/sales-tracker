@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { deleteContact } from "@/app/actions";
 import ConfirmButton from "@/components/ConfirmButton";
-import { ContactForm } from "@/components/Forms";
+import { ContactEditForm } from "@/components/Forms";
 import Notes from "@/components/Notes";
 import { dealsForContact, getContact, leadsForContact } from "@/lib/data";
 import { formatPeso } from "@/lib/format";
@@ -45,7 +45,7 @@ export default async function ContactPage({
       </div>
       <div className="grid-2">
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <ContactForm contact={contact} error={error} />
+          <ContactEditForm contact={contact} error={error} />
           <section className="panel">
             <h2>Linked deals and leads</h2>
             {deals.length === 0 && leads.length === 0 && <div className="empty">Nothing linked yet.</div>}

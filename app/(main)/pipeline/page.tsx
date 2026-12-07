@@ -1,12 +1,12 @@
-import Link from "next/link";
 import Board from "@/components/Board";
-import { listDeals } from "@/lib/data";
+import { NewDealButton } from "@/components/Forms";
+import { listContacts, listDeals } from "@/lib/data";
 import { formatPeso, isOverdue, todayManila } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
 export default async function PipelinePage() {
-  const deals = await listDeals();
+  const [deals, contacts] = await Promise.all([listDeals(), listContacts()]);
   const today = todayManila();
   const open = deals.filter((d) => d.stage !== "Won" && d.stage !== "Lost");
   const won = deals.filter((d) => d.stage === "Won");
@@ -19,9 +19,7 @@ export default async function PipelinePage() {
     <>
       <div className="page-head">
         <h1>Pipeline</h1>
-        <Link href="/deals/new" className="btn primary">
-          + New deal
-        </Link>
+        <NewDealButton contacts={contacts} />
       </div>
       <div className="stats">
         <div className="stat">

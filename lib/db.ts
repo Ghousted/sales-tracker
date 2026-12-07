@@ -1,4 +1,5 @@
 import { Pool, types } from "pg";
+import { DEFAULT_SCRIPTS } from "@/lib/scriptDefaults";
 
 // Return DATE columns as plain "YYYY-MM-DD" strings and NUMERIC as numbers.
 types.setTypeParser(1082, (v) => v);
@@ -30,6 +31,7 @@ function getPool(): Pool {
   return global.__salesTrackerPool;
 }
 
+// Every statement is idempotent, so this is safe to run on every cold start.
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS contacts (
   id SERIAL PRIMARY KEY,
@@ -53,6 +55,15 @@ CREATE TABLE IF NOT EXISTS leads (
   next_date DATE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE leads
+  ADD COLUMN IF NOT EXISTS website TEXT,
+  ADD COLUMN IF NOT EXISTS phone TEXT,
+  ADD COLUMN IF NOT EXISTS city TEXT,
+  ADD COLUMN IF NOT EXISTS fit_score INTEGER,
+  ADD COLUMN IF NOT EXISTS signals TEXT,
+  ADD COLUMN IF NOT EXISTS brief TEXT,
+  ADD COLUMN IF NOT EXISTS source_url TEXT,
+  ADD COLUMN IF NOT EXISTS last_contacted DATE;
 CREATE TABLE IF NOT EXISTS deals (
   id SERIAL PRIMARY KEY,
   title TEXT NOT NULL,
@@ -69,6 +80,10 @@ CREATE TABLE IF NOT EXISTS deals (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE deals ADD COLUMN IF NOT EXISTS deal_type TEXT;
+UPDATE deals SET stage = 'Free audit' WHERE stage = 'Free review';
+UPDATE deals SET stage = 'Paid discovery' WHERE stage = 'Recap & scope';
+UPDATE deals SET stage = 'Build proposal' WHERE stage = 'Proposal';
 CREATE TABLE IF NOT EXISTS notes (
   id SERIAL PRIMARY KEY,
   entity_type TEXT NOT NULL CHECK (entity_type IN ('deal', 'lead', 'contact')),
@@ -77,17 +92,53 @@ CREATE TABLE IF NOT EXISTS notes (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS notes_entity_idx ON notes (entity_type, entity_id);
+CREATE TABLE IF NOT EXISTS scripts (
+  id SERIAL PRIMARY KEY,
+  category TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS app_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
 `;
+
+async function migrate(): Promise<void> {
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    // Serialize migrations across concurrent cold starts.
+    await client.query("SELECT pg_advisory_xact_lock(731604)");
+    await client.query(SCHEMA);
+    const seeded = await client.query(`SELECT 1 FROM app_meta WHERE key = 'scripts_seeded'`);
+    if (seeded.rowCount === 0) {
+      let order = 0;
+      for (const s of DEFAULT_SCRIPTS) {
+        await client.query(
+          `INSERT INTO scripts (category, title, body, sort_order) VALUES ($1, $2, $3, $4)`,
+          [s.category, s.title, s.body, order++]
+        );
+      }
+      await client.query(`INSERT INTO app_meta (key, value) VALUES ('scripts_seeded', 'yes')`);
+    }
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
 
 async function ensureSchema(): Promise<void> {
   if (!global.__salesTrackerSchema) {
-    global.__salesTrackerSchema = getPool()
-      .query(SCHEMA)
-      .then(() => undefined)
-      .catch((err) => {
-        global.__salesTrackerSchema = undefined;
-        throw err;
-      });
+    global.__salesTrackerSchema = migrate().catch((err) => {
+      global.__salesTrackerSchema = undefined;
+      throw err;
+    });
   }
   return global.__salesTrackerSchema;
 }

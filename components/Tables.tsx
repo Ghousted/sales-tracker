@@ -70,6 +70,7 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
               <th onClick={() => toggle("title")}>Deal{arrow("title")}</th>
               <th onClick={() => toggle("company")}>Company{arrow("company")}</th>
               <th onClick={() => toggle("stage")}>Stage{arrow("stage")}</th>
+              <th onClick={() => toggle("deal_type")}>Type{arrow("deal_type")}</th>
               <th className="num" onClick={() => toggle("value")}>Value{arrow("value")}</th>
               <th onClick={() => toggle("tier")}>Tier{arrow("tier")}</th>
               <th onClick={() => toggle("source")}>Source{arrow("source")}</th>
@@ -84,6 +85,7 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
                 <td><strong>{d.title}</strong></td>
                 <td>{d.company}</td>
                 <td>{stageBadge(d.stage)}</td>
+                <td>{d.deal_type}</td>
                 <td className="num">{formatPeso(d.value)}</td>
                 <td>{d.tier}</td>
                 <td>{d.source}</td>
@@ -113,7 +115,7 @@ export function LeadsTable({ leads, today }: { leads: Lead[]; today: string }) {
         (l) =>
           (!status || l.status === status) &&
           (!tier || l.tier === tier) &&
-          matches(q, l.company, l.contact_name, l.source, l.next_step)
+          matches(q, l.company, l.contact_name, l.source, l.next_step, l.city, l.phone, l.website)
       ),
     [leads, q, status, tier]
   );
@@ -146,7 +148,9 @@ export function LeadsTable({ leads, today }: { leads: Lead[]; today: string }) {
               <th onClick={() => toggle("company")}>Company{arrow("company")}</th>
               <th onClick={() => toggle("status")}>Status{arrow("status")}</th>
               <th onClick={() => toggle("tier")}>Tier{arrow("tier")}</th>
+              <th className="num" onClick={() => toggle("fit_score")}>Fit{arrow("fit_score")}</th>
               <th className="num" onClick={() => toggle("branches")}>Branches{arrow("branches")}</th>
+              <th onClick={() => toggle("phone")}>Phone{arrow("phone")}</th>
               <th onClick={() => toggle("source")}>Source{arrow("source")}</th>
               <th onClick={() => toggle("contact_name")}>Contact{arrow("contact_name")}</th>
               <th onClick={() => toggle("next_step")}>Next step{arrow("next_step")}</th>
@@ -159,12 +163,14 @@ export function LeadsTable({ leads, today }: { leads: Lead[]; today: string }) {
               <tr key={l.id} onClick={() => router.push(`/leads/${l.id}`)} style={{ cursor: "pointer" }}>
                 <td><strong>{l.company}</strong></td>
                 <td>
-                  <span className={`badge ${l.status === "Converted" ? "won" : l.status === "Not a fit" ? "lost" : ""}`}>
+                  <span className={`badge ${l.status === "Converted" ? "won" : l.status === "Not a fit" || l.status === "Do not contact" ? "lost" : ""}`}>
                     {l.status}
                   </span>
                 </td>
                 <td>{l.tier}</td>
+                <td className="num">{l.fit_score ?? ""}</td>
                 <td className="num">{l.branches ?? ""}</td>
+                <td>{l.phone}</td>
                 <td>{l.source}</td>
                 <td>{l.contact_name}</td>
                 <td className="wrap">{l.next_step}</td>

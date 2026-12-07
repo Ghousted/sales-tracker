@@ -7,7 +7,10 @@ const LINKS = [
   { href: "/pipeline", label: "Pipeline" },
   { href: "/deals", label: "Deals" },
   { href: "/leads", label: "Leads" },
+  { href: "/calls", label: "Calls" },
   { href: "/contacts", label: "Contacts" },
+  { href: "/scripts", label: "Scripts" },
+  { href: "/playbook", label: "Playbook" },
 ];
 
 export default function Nav() {

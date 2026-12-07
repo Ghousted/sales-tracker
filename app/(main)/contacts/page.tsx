@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { NewContactButton } from "@/components/Forms";
 import { ContactsTable } from "@/components/Tables";
 import { listContacts } from "@/lib/data";
 
@@ -10,9 +10,7 @@ export default async function ContactsPage() {
     <>
       <div className="page-head">
         <h1>Contacts</h1>
-        <Link href="/contacts/new" className="btn primary">
-          + New contact
-        </Link>
+        <NewContactButton />
       </div>
       <ContactsTable contacts={contacts} />
     </>
