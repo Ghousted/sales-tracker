@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { saveContact, saveDeal, saveLead } from "@/app/actions";
 import { CHANNELS, DEAL_STAGES, LEAD_STATUSES, SOURCES, TIERS } from "@/lib/constants";
 import type { Contact, Deal, Lead } from "@/lib/data";
+import CancelButton from "@/components/CancelButton";
 import Select from "@/components/Select";
 import SubmitButton from "@/components/SubmitButton";
 
@@ -14,27 +14,57 @@ function contactOptions(contacts: Contact[]): Opt[] {
   }));
 }
 
+function Actions({ editing, createLabel, fallbackHref }: { editing: boolean; createLabel: string; fallbackHref: string }) {
+  return (
+    <div className="form-actions">
+      {editing ? (
+        <button type="reset" className="btn quiet">
+          Discard changes
+        </button>
+      ) : (
+        <CancelButton fallbackHref={fallbackHref} />
+      )}
+      <SubmitButton doneText={editing ? "Saved" : undefined}>{editing ? "Save changes" : createLabel}</SubmitButton>
+    </div>
+  );
+}
+
+function formClass(editing: boolean) {
+  return editing ? "panel" : "panel is-new";
+}
+
 export function DealForm({
   deal,
   contacts,
   error,
+  stage,
 }: {
   deal?: Deal | null;
   contacts: Contact[];
   error?: string;
+  stage?: string;
 }) {
+  const editing = !!deal;
+  const initialStage = deal?.stage ?? (DEAL_STAGES.includes(stage as never) ? stage : "Qualified");
   return (
-    <form action={saveDeal} className="panel">
-      {error === "title" && <div className="alert">Please give the deal a name.</div>}
+    <form action={saveDeal} className={formClass(editing)}>
+      {error === "title" && <div className="alert" role="alert">Please give the deal a name.</div>}
       {deal && <input type="hidden" name="id" value={deal.id} />}
       <div className="form-grid">
         <label className="field full">
           Deal name
-          <input name="title" defaultValue={deal?.title ?? ""} placeholder="e.g. Branch inventory system" required />
+          <input
+            name="title"
+            defaultValue={deal?.title ?? ""}
+            placeholder="Branch inventory system"
+            required
+            autoFocus={!editing}
+            autoComplete="off"
+          />
         </label>
         <label className="field">
           Company
-          <input name="company" defaultValue={deal?.company ?? ""} />
+          <input name="company" defaultValue={deal?.company ?? ""} autoComplete="organization" />
         </label>
         <label className="field">
           Main contact
@@ -42,12 +72,30 @@ export function DealForm({
         </label>
         <label className="field">
           Stage
-          <Select name="stage" options={DEAL_STAGES} defaultValue={deal?.stage ?? "Qualified"} placeholder={null} />
+          <Select name="stage" options={DEAL_STAGES} defaultValue={initialStage} placeholder={null} />
         </label>
         <label className="field">
           Value (PHP)
-          <input name="value" inputMode="decimal" defaultValue={deal?.value ? String(deal.value) : ""} placeholder="0" />
+          <input
+            name="value"
+            inputMode="decimal"
+            defaultValue={deal?.value ? String(deal.value) : ""}
+            placeholder="0"
+            autoComplete="off"
+          />
         </label>
+
+        <div className="fieldset-title">Next step</div>
+        <label className="field">
+          What happens next
+          <input name="next_step" defaultValue={deal?.next_step ?? ""} placeholder="Walk through proposal" autoComplete="off" />
+        </label>
+        <label className="field">
+          Due date
+          <input type="date" name="next_date" defaultValue={deal?.next_date ?? ""} />
+        </label>
+
+        <div className="fieldset-title">Details</div>
         <label className="field">
           Tier
           <Select name="tier" options={TIERS} defaultValue={deal?.tier} />
@@ -57,24 +105,11 @@ export function DealForm({
           <Select name="source" options={SOURCES} defaultValue={deal?.source} />
         </label>
         <label className="field">
-          Next step
-          <input name="next_step" defaultValue={deal?.next_step ?? ""} placeholder="e.g. Walk through proposal" />
-        </label>
-        <label className="field">
-          Next step date
-          <input type="date" name="next_date" defaultValue={deal?.next_date ?? ""} />
-        </label>
-        <label className="field">
           Expected close
           <input type="date" name="expected_close" defaultValue={deal?.expected_close ?? ""} />
         </label>
       </div>
-      <div className="form-actions">
-        <Link href={deal ? "/deals" : "/pipeline"} className="btn">
-          Back
-        </Link>
-        <SubmitButton>{deal ? "Save changes" : "Create deal"}</SubmitButton>
-      </div>
+      <Actions editing={editing} createLabel="Create deal" fallbackHref="/pipeline" />
     </form>
   );
 }
@@ -88,14 +123,15 @@ export function LeadForm({
   contacts: Contact[];
   error?: string;
 }) {
+  const editing = !!lead;
   return (
-    <form action={saveLead} className="panel">
-      {error === "company" && <div className="alert">Please enter the company name.</div>}
+    <form action={saveLead} className={formClass(editing)}>
+      {error === "company" && <div className="alert" role="alert">Please enter the company name.</div>}
       {lead && <input type="hidden" name="id" value={lead.id} />}
       <div className="form-grid">
         <label className="field">
           Company
-          <input name="company" defaultValue={lead?.company ?? ""} required />
+          <input name="company" defaultValue={lead?.company ?? ""} required autoFocus={!editing} autoComplete="organization" />
         </label>
         <label className="field">
           Contact
@@ -107,8 +143,20 @@ export function LeadForm({
         </label>
         <label className="field">
           Branches
-          <input name="branches" type="number" min={0} defaultValue={lead?.branches ?? ""} />
+          <input name="branches" type="number" min={0} inputMode="numeric" defaultValue={lead?.branches ?? ""} />
         </label>
+
+        <div className="fieldset-title">Next step</div>
+        <label className="field">
+          What happens next
+          <input name="next_step" defaultValue={lead?.next_step ?? ""} placeholder="Send first message" autoComplete="off" />
+        </label>
+        <label className="field">
+          Due date
+          <input type="date" name="next_date" defaultValue={lead?.next_date ?? ""} />
+        </label>
+
+        <div className="fieldset-title">Details</div>
         <label className="field">
           Tier
           <Select name="tier" options={TIERS} defaultValue={lead?.tier} />
@@ -117,42 +165,30 @@ export function LeadForm({
           Source
           <Select name="source" options={SOURCES} defaultValue={lead?.source} />
         </label>
-        <label className="field">
-          Next step
-          <input name="next_step" defaultValue={lead?.next_step ?? ""} placeholder="e.g. Send first message" />
-        </label>
-        <label className="field">
-          Next step date
-          <input type="date" name="next_date" defaultValue={lead?.next_date ?? ""} />
-        </label>
       </div>
-      <div className="form-actions">
-        <Link href="/leads" className="btn">
-          Back
-        </Link>
-        <SubmitButton>{lead ? "Save changes" : "Add lead"}</SubmitButton>
-      </div>
+      <Actions editing={editing} createLabel="Add lead" fallbackHref="/leads" />
     </form>
   );
 }
 
 export function ContactForm({ contact, error }: { contact?: Contact | null; error?: string }) {
+  const editing = !!contact;
   return (
-    <form action={saveContact} className="panel">
-      {error === "name" && <div className="alert">Please enter the contact's name.</div>}
+    <form action={saveContact} className={formClass(editing)}>
+      {error === "name" && <div className="alert" role="alert">Please enter the contact&apos;s name.</div>}
       {contact && <input type="hidden" name="id" value={contact.id} />}
       <div className="form-grid">
         <label className="field">
           Name
-          <input name="name" defaultValue={contact?.name ?? ""} required />
+          <input name="name" defaultValue={contact?.name ?? ""} required autoFocus={!editing} autoComplete="name" />
         </label>
         <label className="field">
           Role
-          <input name="role" defaultValue={contact?.role ?? ""} placeholder="e.g. Owner, Operations head" />
+          <input name="role" defaultValue={contact?.role ?? ""} placeholder="Operations head" autoComplete="organization-title" />
         </label>
         <label className="field">
           Company
-          <input name="company" defaultValue={contact?.company ?? ""} />
+          <input name="company" defaultValue={contact?.company ?? ""} autoComplete="organization" />
         </label>
         <label className="field">
           Preferred channel
@@ -160,19 +196,14 @@ export function ContactForm({ contact, error }: { contact?: Contact | null; erro
         </label>
         <label className="field">
           Email
-          <input type="email" name="email" defaultValue={contact?.email ?? ""} />
+          <input type="email" name="email" defaultValue={contact?.email ?? ""} autoComplete="email" />
         </label>
         <label className="field">
           Phone
-          <input name="phone" defaultValue={contact?.phone ?? ""} />
+          <input type="tel" name="phone" defaultValue={contact?.phone ?? ""} autoComplete="tel" />
         </label>
       </div>
-      <div className="form-actions">
-        <Link href="/contacts" className="btn">
-          Back
-        </Link>
-        <SubmitButton>{contact ? "Save changes" : "Add contact"}</SubmitButton>
-      </div>
+      <Actions editing={editing} createLabel="Add contact" fallbackHref="/contacts" />
     </form>
   );
 }
