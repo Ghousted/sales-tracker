@@ -1,63 +1,54 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { CloseIcon, ExpandIcon } from "@/components/Icons";
 
-/**
- * Route modal. Opens when a link is soft-navigated (intercepted route).
- * Closing goes back in history, so the page behind it stays as it was.
- */
 export default function Modal({
+  open,
+  onClose,
+  title,
   children,
-  label,
-  variant = "center",
-  fullHref,
+  wide = false,
 }: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
   children: React.ReactNode;
-  label: string;
-  variant?: "center" | "drawer";
-  fullHref?: string;
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const router = useRouter();
 
   useEffect(() => {
     const d = ref.current;
-    if (d && !d.open) d.showModal();
-  }, []);
-
-  function close() {
-    router.back();
-  }
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open]);
 
   return (
     <dialog
       ref={ref}
-      className={`modal ${variant}`}
-      aria-label={label}
+      className={`modal${wide ? " wide" : ""}`}
+      onClose={onClose}
       onCancel={(e) => {
         e.preventDefault();
-        close();
+        onClose();
       }}
-      onClick={(e) => {
-        if (e.target === ref.current) close();
+      onMouseDown={(e) => {
+        // Close when clicking the backdrop (the dialog element itself, outside the panel).
+        if (e.target === ref.current) onClose();
       }}
     >
-      <div className="modal-frame">
-        <div className="modal-bar">
-          <span className="label">{label}</span>
-          {fullHref && (
-            <a href={fullHref} className="btn icon" title="Open as full page" aria-label="Open as full page">
-              <ExpandIcon />
-            </a>
-          )}
-          <button type="button" className="btn icon" onClick={close} title="Close (Esc)" aria-label="Close">
-            <CloseIcon size={18} />
-          </button>
+      {open && (
+        <div className="modal-panel">
+          <div className="modal-head">
+            <h2>{title}</h2>
+            <button type="button" className="linkbtn modal-x" aria-label="Close" onClick={onClose}>
+              ✕
+            </button>
+          </div>
+          {children}
         </div>
-        <div className="modal-body">{children}</div>
-      </div>
+      )}
     </dialog>
   );
 }

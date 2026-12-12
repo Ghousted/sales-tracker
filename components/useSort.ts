@@ -2,11 +2,9 @@
 
 import { useMemo, useState } from "react";
 
-export type SortDir = "asc" | "desc";
-
-export function useSort<T extends Record<string, unknown>>(rows: T[], initialKey: keyof T, initialDir: SortDir = "asc") {
+export function useSort<T extends Record<string, unknown>>(rows: T[], initialKey: keyof T, initialDir: "asc" | "desc" = "asc") {
   const [key, setKey] = useState<keyof T>(initialKey);
-  const [dir, setDir] = useState<SortDir>(initialDir);
+  const [dir, setDir] = useState<"asc" | "desc">(initialDir);
 
   const sorted = useMemo(() => {
     const copy = [...rows];
@@ -33,5 +31,9 @@ export function useSort<T extends Record<string, unknown>>(rows: T[], initialKey
     }
   }
 
-  return { sorted, toggle, key, dir };
+  function arrow(k: keyof T) {
+    return k === key ? (dir === "asc" ? " ▲" : " ▼") : "";
+  }
+
+  return { sorted, toggle, arrow };
 }

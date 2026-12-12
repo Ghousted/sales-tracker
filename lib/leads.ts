@@ -1,0 +1,134 @@
+import { sql } from "@/lib/db";
+import { LEAD_STATUSES, SOURCES, TIERS } from "@/lib/constants";
+
+export type LeadInput = {
+  company: string;
+  contact_id?: number | null;
+  tier?: string | null;
+  source?: string | null;
+  branches?: number | null;
+  status?: string | null;
+  next_step?: string | null;
+  next_date?: string | null;
+  website?: string | null;
+  phone?: string | null;
+  city?: string | null;
+  fit_score?: number | null;
+  signals?: string | null;
+  brief?: string | null;
+  source_url?: string | null;
+};
+
+const MAX = { short: 300, long: 4000 };
+
+function clean(v: unknown, max = MAX.short): string | null {
+  if (v === null || v === undefined) return null;
+  const s = String(v).trim();
+  return s === "" ? null : s.slice(0, max);
+}
+
+function cleanInt(v: unknown, min: number, max: number): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return null;
+  return Math.min(max, Math.max(min, n));
+}
+
+function cleanDate(v: unknown): string | null {
+  const s = clean(v);
+  return s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+}
+
+function oneOf(v: unknown, allowed: readonly string[]): string | null {
+  const s = clean(v);
+  return s && allowed.includes(s) ? s : null;
+}
+
+/** Normalizes untrusted input (forms or the API) into safe column values. */
+export function normalizeLead(input: Record<string, unknown>): LeadInput | null {
+  const company = clean(input.company);
+  if (!company) return null;
+  return {
+    company,
+    contact_id: cleanInt(input.contact_id, 1, 2_000_000_000),
+    tier: oneOf(input.tier, TIERS),
+    source: oneOf(input.source, SOURCES),
+    branches: cleanInt(input.branches, 0, 100_000),
+    status: oneOf(input.status, LEAD_STATUSES) ?? "New",
+    next_step: clean(input.next_step),
+    next_date: cleanDate(input.next_date),
+    website: clean(input.website),
+    phone: clean(input.phone, 60),
+    city: clean(input.city),
+    fit_score: cleanInt(input.fit_score, 0, 100),
+    signals: clean(input.signals, MAX.long),
+    brief: clean(input.brief, MAX.long),
+    source_url: clean(input.source_url, 1000),
+  };
+}
+
+const COLS = [
+  "company",
+  "contact_id",
+  "tier",
+  "source",
+  "branches",
+  "status",
+  "next_step",
+  "next_date",
+  "website",
+  "phone",
+  "city",
+  "fit_score",
+  "signals",
+  "brief",
+  "source_url",
+] as const;
+
+function values(l: LeadInput): unknown[] {
+  return COLS.map((c) => l[c] ?? null);
+}
+
+export async function insertLead(l: LeadInput): Promise<number> {
+  const placeholders = COLS.map((_, i) => `$${i + 1}`).join(",");
+  const rows = await sql<{ id: number }>(
+    `INSERT INTO leads (${COLS.join(",")}) VALUES (${placeholders}) RETURNING id`,
+    values(l)
+  );
+  return rows[0].id;
+}
+
+export async function updateLead(id: number, l: LeadInput): Promise<void> {
+  const sets = COLS.map((c, i) => `${c}=$${i + 1}`).join(", ");
+  await sql(`UPDATE leads SET ${sets} WHERE id=$${COLS.length + 1}`, [...values(l), id]);
+}
+
+/** Lowercased domain of a website, for duplicate checks. */
+export function domainOf(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`);
+    return u.hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/** Finds an existing lead with the same company name or website domain. */
+export async function findDuplicate(
+  l: LeadInput
+): Promise<{ id: number; status: string } | null> {
+  const domain = domainOf(l.website);
+  const rows = await sql<{ id: number; status: string; company: string; website: string | null }>(
+    `SELECT id, status, company, website FROM leads
+     WHERE lower(company) = lower($1) OR ($2::text IS NOT NULL AND website ILIKE '%' || $2 || '%')
+     ORDER BY id LIMIT 20`,
+    [l.company, domain]
+  );
+  const match = rows.find(
+    (r) =>
+      r.company.toLowerCase() === l.company.toLowerCase() ||
+      (domain !== null && domainOf(r.website) === domain)
+  );
+  return match ? { id: match.id, status: match.status } : null;
+}

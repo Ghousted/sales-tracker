@@ -1,12 +1,12 @@
 import Board from "@/components/Board";
-import { listDeals } from "@/lib/data";
+import { NewDealButton } from "@/components/Forms";
+import { listContacts, listDeals } from "@/lib/data";
 import { formatPeso, isOverdue, todayManila } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Pipeline" };
 
 export default async function PipelinePage() {
-  const deals = await listDeals();
+  const [deals, contacts] = await Promise.all([listDeals(), listContacts()]);
   const today = todayManila();
   const open = deals.filter((d) => d.stage !== "Won" && d.stage !== "Lost");
   const won = deals.filter((d) => d.stage === "Won");
@@ -14,42 +14,37 @@ export default async function PipelinePage() {
   const sum = (arr: typeof deals) => arr.reduce((s, d) => s + Number(d.value || 0), 0);
   const decided = won.length + lost.length;
   const overdue = open.filter((d) => isOverdue(d.next_date, today)).length;
-  const avg = open.length ? sum(open) / open.length : 0;
 
   return (
     <>
       <div className="page-head">
         <h1>Pipeline</h1>
+        <NewDealButton contacts={contacts} />
       </div>
-      <section className="stats" aria-label="Summary">
-        <div className="stat accent">
+      <div className="stats">
+        <div className="stat">
           <div className="label">Open pipeline</div>
           <div className="value">{formatPeso(sum(open))}</div>
-          <div className="hint">
-            {open.length} open {open.length === 1 ? "deal" : "deals"}
-            {open.length > 0 && <>, avg {formatPeso(avg)}</>}
-          </div>
+        </div>
+        <div className="stat">
+          <div className="label">Open deals</div>
+          <div className="value">{open.length}</div>
         </div>
         <div className="stat">
           <div className="label">Won</div>
           <div className="value">{formatPeso(sum(won))}</div>
-          <div className="hint">
-            {won.length} {won.length === 1 ? "deal" : "deals"}
-          </div>
         </div>
         <div className="stat">
           <div className="label">Win rate</div>
-          <div className="value">{decided ? `${Math.round((won.length / decided) * 100)}%` : "None yet"}</div>
-          <div className="hint">
-            {won.length} won, {lost.length} lost
+          <div className="value">{decided ? `${Math.round((won.length / decided) * 100)}%` : "-"}</div>
+        </div>
+        <div className="stat">
+          <div className="label">Overdue next steps</div>
+          <div className="value" style={overdue ? { color: "var(--danger)" } : undefined}>
+            {overdue}
           </div>
         </div>
-        <div className={`stat${overdue ? " alert" : ""}`}>
-          <div className="label">Overdue next steps</div>
-          <div className="value">{overdue}</div>
-          <div className="hint">{overdue ? "Follow up today" : "All on track"}</div>
-        </div>
-      </section>
+      </div>
       <Board deals={deals} today={today} />
     </>
   );

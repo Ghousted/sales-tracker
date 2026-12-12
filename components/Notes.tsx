@@ -2,7 +2,6 @@ import { addNote, deleteNote } from "@/app/actions";
 import { listNotes, type Note } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
 import SubmitButton from "@/components/SubmitButton";
-import NoteTextarea from "@/components/NoteTextarea";
 
 export default async function Notes({
   type,
@@ -13,43 +12,41 @@ export default async function Notes({
 }) {
   const notes = await listNotes(type, id);
   return (
-    <section className="panel" aria-labelledby={`notes-${type}-${id}`}>
-      <h2 id={`notes-${type}-${id}`}>
-        Notes {notes.length > 0 && <span className="muted tabular">{notes.length}</span>}
-      </h2>
-      <form action={addNote} className="note-form">
+    <section className="panel">
+      <h2>Notes</h2>
+      <form action={addNote}>
         <input type="hidden" name="entity_type" value={type} />
         <input type="hidden" name="entity_id" value={id} />
-        <NoteTextarea />
-        <div className="row">
-          <span className="hint">
-            <span className="kbd">⌘</span> <span className="kbd">Enter</span> to add
-          </span>
+        <textarea
+          name="body"
+          placeholder="Call notes, what they said, objections, next steps..."
+          required
+        />
+        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
           <SubmitButton className="btn primary small" pendingText="Adding...">
             Add note
           </SubmitButton>
         </div>
       </form>
-      {notes.length > 0 && (
-        <div className="notes">
-          {notes.map((n) => (
-            <article key={n.id} className="note">
-              <div className="note-meta">
-                <time dateTime={n.created_at}>{formatDateTime(n.created_at)}</time>
-                <form action={deleteNote}>
-                  <input type="hidden" name="id" value={n.id} />
-                  <input type="hidden" name="entity_type" value={type} />
-                  <input type="hidden" name="entity_id" value={id} />
-                  <button type="submit" className="linkbtn" aria-label="Delete note">
-                    Delete
-                  </button>
-                </form>
-              </div>
-              <div className="note-body">{n.body}</div>
-            </article>
-          ))}
-        </div>
-      )}
+      <div className="notes">
+        {notes.length === 0 && <div className="empty">No notes yet.</div>}
+        {notes.map((n) => (
+          <div key={n.id} className="note">
+            <div className="note-meta">
+              <span>{formatDateTime(n.created_at)}</span>
+              <form action={deleteNote}>
+                <input type="hidden" name="id" value={n.id} />
+                <input type="hidden" name="entity_type" value={type} />
+                <input type="hidden" name="entity_id" value={id} />
+                <button type="submit" className="linkbtn">
+                  Delete
+                </button>
+              </form>
+            </div>
+            <div className="note-body">{n.body}</div>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
