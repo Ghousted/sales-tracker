@@ -16,6 +16,7 @@ export type Lead = {
   company: string;
   contact_id: number | null;
   contact_name: string | null;
+  contact_phone: string | null;
   tier: string | null;
   source: string | null;
   branches: number | null;
@@ -58,7 +59,7 @@ const DEAL_SELECT = `
   FROM deals d LEFT JOIN contacts c ON c.id = d.contact_id`;
 
 const LEAD_SELECT = `
-  SELECT l.*, c.name AS contact_name, l.created_at::text AS created_at,
+  SELECT l.*, c.name AS contact_name, c.phone AS contact_phone, l.created_at::text AS created_at,
          (SELECT d.id FROM deals d WHERE d.lead_id = l.id ORDER BY d.id LIMIT 1) AS deal_id
   FROM leads l LEFT JOIN contacts c ON c.id = l.contact_id`;
 

@@ -145,6 +145,7 @@ export async function LeadView({ id, error }: { id: string; error?: string }) {
               <span>
                 Contact <Link href={`/contacts/${lead.contact_id}`}>{lead.contact_name}</Link>
               </span>
+              {lead.contact_phone && <a href={`tel:${lead.contact_phone}`}>{lead.contact_phone}</a>}
             </p>
           )}
         </div>
