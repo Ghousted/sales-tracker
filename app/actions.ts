@@ -1,7 +1,7 @@
 "use server";
 
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { redirect as nextRedirect, RedirectType } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { expectedToken, safeEqual } from "@/lib/session";
@@ -15,6 +15,11 @@ import {
 } from "@/lib/constants";
 
 /* ---------- helpers ---------- */
+
+// Replace the history entry, so "back" (and closing a modal) returns to the page the user came from.
+function redirect(url: string): never {
+  nextRedirect(url, RedirectType.replace);
+}
 
 function str(fd: FormData, key: string): string | null {
   const v = fd.get(key);

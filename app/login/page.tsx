@@ -2,6 +2,7 @@ import { login } from "@/app/actions";
 import SubmitButton from "@/components/SubmitButton";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Sign in" };
 
 export default async function LoginPage({
   searchParams,
@@ -10,13 +11,19 @@ export default async function LoginPage({
 }) {
   const { error } = await searchParams;
   return (
-    <div className="login-wrap">
-      <form action={login} className="panel login-card">
-        <h1>Sales Tracker</h1>
+    <main className="login-wrap">
+      <form action={login} className="login-card">
+        <h1>
+          Sales <em>Tracker</em>
+        </h1>
         <p>Enter the team password to continue.</p>
-        {error === "1" && <div className="alert">That password is not correct.</div>}
+        {error === "1" && (
+          <div className="alert" role="alert">
+            That password is not correct.
+          </div>
+        )}
         {error === "config" && (
-          <div className="alert">
+          <div className="alert" role="alert">
             The app is not set up yet. Add APP_PASSWORD and SESSION_SECRET in your Vercel project settings.
           </div>
         )}
@@ -25,11 +32,9 @@ export default async function LoginPage({
           <input type="password" name="password" autoComplete="current-password" required autoFocus />
         </label>
         <div className="form-actions">
-          <SubmitButton className="btn primary" style={{ width: "100%", justifyContent: "center" }}>
-            Sign in
-          </SubmitButton>
+          <SubmitButton pendingText="Signing in...">Sign in</SubmitButton>
         </div>
       </form>
-    </div>
+    </main>
   );
 }
