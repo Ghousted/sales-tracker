@@ -216,7 +216,7 @@ export function LeadsTable({ leads, today }: { leads: Lead[]; today: string }) {
         (l) =>
           (!status || l.status === status) &&
           (!tier || l.tier === tier) &&
-          matches(q, l.company, l.contact_name, l.source, l.next_step)
+          matches(q, l.company, l.contact_name, l.contact_phone, l.source, l.next_step)
       ),
     [leads, q, status, tier]
   );
@@ -255,6 +255,7 @@ export function LeadsTable({ leads, today }: { leads: Lead[]; today: string }) {
                 <Th k="next_date" {...th}>Due</Th>
                 <Th k="contact_name" {...th}>Contact</Th>
                 <Th k="branches" num {...th}>Branches</Th>
+                <Th k="source" {...th}>Source</Th>
                 <Th k="created_at" {...th}>Added</Th>
               </tr>
             </thead>
@@ -268,8 +269,16 @@ export function LeadsTable({ leads, today }: { leads: Lead[]; today: string }) {
                   <td><StatusBadge status={l.status} /></td>
                   <td className="wrap">{l.next_step || <span className="dim">None</span>}</td>
                   <td><DueDate date={l.next_date} today={today} /></td>
-                  <td>{l.contact_name || <span className="dim">None</span>}</td>
+                  <td>
+                    {l.contact_name || <span className="dim">None</span>}
+                    {l.contact_phone && (
+                      <a className="sub" href={`tel:${l.contact_phone}`}>
+                        {l.contact_phone}
+                      </a>
+                    )}
+                  </td>
                   <td className="num">{l.branches ?? ""}</td>
+                  <td className="muted">{l.source}</td>
                   <td className="muted">{formatDate(l.created_at)}</td>
                 </tr>
               ))}
