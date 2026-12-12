@@ -3,6 +3,7 @@ import { funnelCounts } from "@/lib/data";
 import { formatPeso } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Playbook" };
 
 type Stage = {
   title: string;

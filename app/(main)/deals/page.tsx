@@ -4,6 +4,7 @@ import { listContacts, listDeals } from "@/lib/data";
 import { todayManila } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Deals" };
 
 export default async function DealsPage() {
   const [deals, contacts] = await Promise.all([listDeals(), listContacts()]);

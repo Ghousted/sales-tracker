@@ -6,6 +6,7 @@ import { SCRIPT_CATEGORIES } from "@/lib/constants";
 import { listScripts, type Script } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Scripts" };
 
 function slug(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
@@ -26,11 +27,11 @@ export default async function ScriptsPage() {
       <div className="page-head">
         <div>
           <h1>Scripts</h1>
-          <div className="crumb">Starting points, not word-for-word reads. Fill in the [brackets] and say it your way.</div>
+          <div className="muted">Starting points, not word-for-word reads. Fill in the [brackets] and say it your way.</div>
         </div>
-        <ScriptModalButton label="+ New script" />
+        <ScriptModalButton label="New script" />
       </div>
-      <nav className="chips">
+      <nav className="chips" aria-label="Script categories">
         {filled.map(([cat]) => (
           <a key={cat} className="chip" href={`#${slug(cat)}`}>{cat}</a>
         ))}
@@ -48,7 +49,7 @@ export default async function ScriptsPage() {
                   <ScriptModalButton script={s} label="Edit" className="btn small" />
                   <form action={deleteScript}>
                     <input type="hidden" name="id" value={s.id} />
-                    <ConfirmButton message="Delete this script?" className="btn small danger">Delete</ConfirmButton>
+                    <ConfirmButton message="Delete this script?" detail={`"${s.title}" will be removed. You cannot undo this.`} className="btn small danger">Delete</ConfirmButton>
                   </form>
                 </div>
               </div>

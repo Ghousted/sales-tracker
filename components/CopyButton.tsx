@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CheckIcon } from "@/components/Icons";
 
 export default function CopyButton({ text, className = "btn small" }: { text: string; className?: string }) {
   const [copied, setCopied] = useState(false);
@@ -8,6 +9,7 @@ export default function CopyButton({ text, className = "btn small" }: { text: st
     <button
       type="button"
       className={className}
+      aria-live="polite"
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
@@ -18,7 +20,13 @@ export default function CopyButton({ text, className = "btn small" }: { text: st
         }
       }}
     >
-      {copied ? "Copied" : "Copy"}
+      {copied ? (
+        <span className="saved">
+          <CheckIcon size={14} /> Copied
+        </span>
+      ) : (
+        "Copy"
+      )}
     </button>
   );
 }

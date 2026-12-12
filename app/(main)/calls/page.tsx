@@ -5,6 +5,7 @@ import { formatDate, isOverdue, todayManila } from "@/lib/format";
 import { siteUrl } from "@/lib/links";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Call queue" };
 
 export default async function CallsPage() {
   const [leads, contacts] = await Promise.all([callQueue(), listContacts()]);
@@ -17,31 +18,32 @@ export default async function CallsPage() {
       <div className="page-head">
         <div>
           <h1>Call queue</h1>
-          <div className="crumb">
+          <div className="muted" style={{ marginTop: 6 }}>
             Leads marked New, Contacted, or Qualifying. Best fit first. Companies marked &quot;Do not contact&quot; never appear here.
           </div>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <Link href="/scripts#cold-call" className="btn">Open call scripts</Link>
+        <div className="actions">
+          <Link href="/scripts#cold-call" className="btn">Call scripts</Link>
           <NewLeadButton contacts={contacts} />
         </div>
       </div>
-      <div className="stats">
-        <div className="stat">
+      <section className="stats" aria-label="Summary">
+        <div className="stat accent">
           <div className="label">In queue</div>
           <div className="value">{leads.length}</div>
+          <div className="hint">Best fit first</div>
         </div>
         <div className="stat">
           <div className="label">Never called</div>
           <div className="value">{fresh}</div>
         </div>
-        <div className="stat">
+        <div className={`stat${due ? " alert" : ""}`}>
           <div className="label">Due today or overdue</div>
-          <div className="value" style={due ? { color: "var(--danger)" } : undefined}>{due}</div>
+          <div className="value">{due}</div>
         </div>
-      </div>
+      </section>
       {leads.length === 0 && (
-        <div className="panel empty">No leads to call yet. Add leads, or send them in through the leads API.</div>
+        <div className="panel empty"><span className="serif">Nothing to call</span><span>Add leads, or send them in through the leads API.</span></div>
       )}
       <div className="call-list">
         {leads.map((l) => {
@@ -63,9 +65,12 @@ export default async function CallsPage() {
                     .join(" · ")}
                 </div>
                 {(l.contact_name || l.contact_role) && (
-                  <div className="meta">Ask for: {[l.contact_name, l.contact_role].filter(Boolean).join(", ")}</div>
+                  <div className="meta">
+                    Ask for: {[l.contact_name, l.contact_role].filter(Boolean).join(", ")}
+                    {l.contact_phone && l.contact_phone !== l.phone && <> · <a href={`tel:${l.contact_phone.replace(/[^0-9+]/g, "")}`}>{l.contact_phone}</a></>}
+                  </div>
                 )}
-                {l.signals && <div className="brief"><strong>Signals:</strong> {l.signals}</div>}
+                {l.signals && <div className="brief"><strong>Why a fit:</strong> {l.signals}</div>}
                 {l.brief && <div className="brief">{l.brief}</div>}
                 {(l.next_step || l.next_date) && (
                   <div className="meta" style={{ marginTop: 8 }}>
@@ -80,7 +85,7 @@ export default async function CallsPage() {
               </div>
               <div className="actions">
                 {l.phone ? (
-                  <a className="phone" href={`tel:${l.phone.replace(/[^0-9+]/g, "")}`}>{l.phone}</a>
+                  <a className="phone" href={`tel:${l.phone.replace(/[^0-9+]/g, "")}`} aria-label={`Call ${l.company} at ${l.phone}`}>{l.phone}</a>
                 ) : (
                   <span className="meta">No phone yet</span>
                 )}

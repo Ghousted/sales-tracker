@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
@@ -26,6 +25,7 @@ import {
 } from "@/lib/constants";
 import type { Contact, Deal, Lead, Script } from "@/lib/data";
 import Modal from "@/components/Modal";
+import { PlusIcon } from "@/components/Icons";
 import Select from "@/components/Select";
 import SubmitButton from "@/components/SubmitButton";
 
@@ -45,7 +45,7 @@ function DealFields({ deal, contacts }: { deal?: Deal | null; contacts: Contact[
     <div className="form-grid">
       <label className="field full">
         Deal name
-        <input name="title" defaultValue={deal?.title ?? ""} placeholder="e.g. Branch inventory system" required />
+        <input name="title" defaultValue={deal?.title ?? ""} placeholder="Branch inventory system" required autoFocus={!deal} autoComplete="off" />
       </label>
       <label className="field">
         Company
@@ -81,7 +81,7 @@ function DealFields({ deal, contacts }: { deal?: Deal | null; contacts: Contact[
       </label>
       <label className="field">
         Next step
-        <input name="next_step" defaultValue={deal?.next_step ?? ""} placeholder="e.g. Walk through discovery offer" />
+        <input name="next_step" defaultValue={deal?.next_step ?? ""} placeholder="Walk through discovery offer" />
       </label>
       <label className="field">
         Next step date
@@ -96,7 +96,7 @@ function LeadFields({ lead, contacts }: { lead?: Lead | null; contacts: Contact[
     <div className="form-grid">
       <label className="field">
         Company
-        <input name="company" defaultValue={lead?.company ?? ""} required />
+        <input name="company" defaultValue={lead?.company ?? ""} required autoFocus={!lead} autoComplete="organization" />
       </label>
       <label className="field">
         Status
@@ -136,7 +136,7 @@ function LeadFields({ lead, contacts }: { lead?: Lead | null; contacts: Contact[
       </label>
       <label className="field">
         Next step
-        <input name="next_step" defaultValue={lead?.next_step ?? ""} placeholder="e.g. First call" />
+        <input name="next_step" defaultValue={lead?.next_step ?? ""} placeholder="First call" />
       </label>
       <label className="field">
         Next step date
@@ -144,7 +144,7 @@ function LeadFields({ lead, contacts }: { lead?: Lead | null; contacts: Contact[
       </label>
       <label className="field full">
         Buying signals
-        <textarea name="signals" rows={2} defaultValue={lead?.signals ?? ""} placeholder="e.g. Opened a new branch, hiring inventory staff" />
+        <textarea name="signals" rows={2} defaultValue={lead?.signals ?? ""} placeholder="Opened a new branch, hiring inventory staff" />
       </label>
       <label className="field full">
         Brief
@@ -163,11 +163,11 @@ function ContactFields({ contact }: { contact?: Contact | null }) {
     <div className="form-grid">
       <label className="field">
         Name
-        <input name="name" defaultValue={contact?.name ?? ""} required />
+        <input name="name" defaultValue={contact?.name ?? ""} required autoFocus={!contact} autoComplete="name" />
       </label>
       <label className="field">
         Role
-        <input name="role" defaultValue={contact?.role ?? ""} placeholder="e.g. Owner, Head of Operations" />
+        <input name="role" defaultValue={contact?.role ?? ""} placeholder="Owner, Head of Operations" />
       </label>
       <label className="field">
         Company
@@ -198,8 +198,8 @@ export function DealEditForm({ deal, contacts, error }: { deal: Deal; contacts: 
       <input type="hidden" name="id" value={deal.id} />
       <DealFields deal={deal} contacts={contacts} />
       <div className="form-actions">
-        <Link href="/deals" className="btn">Back</Link>
-        <SubmitButton>Save changes</SubmitButton>
+        <button type="reset" className="btn quiet">Discard changes</button>
+        <SubmitButton doneText="Saved">Save changes</SubmitButton>
       </div>
     </form>
   );
@@ -212,8 +212,8 @@ export function LeadEditForm({ lead, contacts, error }: { lead: Lead; contacts: 
       <input type="hidden" name="id" value={lead.id} />
       <LeadFields lead={lead} contacts={contacts} />
       <div className="form-actions">
-        <Link href="/leads" className="btn">Back</Link>
-        <SubmitButton>Save changes</SubmitButton>
+        <button type="reset" className="btn quiet">Discard changes</button>
+        <SubmitButton doneText="Saved">Save changes</SubmitButton>
       </div>
     </form>
   );
@@ -226,8 +226,8 @@ export function ContactEditForm({ contact, error }: { contact: Contact; error?: 
       <input type="hidden" name="id" value={contact.id} />
       <ContactFields contact={contact} />
       <div className="form-actions">
-        <Link href="/contacts" className="btn">Back</Link>
-        <SubmitButton>Save changes</SubmitButton>
+        <button type="reset" className="btn quiet">Discard changes</button>
+        <SubmitButton doneText="Saved">Save changes</SubmitButton>
       </div>
     </form>
   );
@@ -266,7 +266,7 @@ function ModalForm({
       {error && <div className="alert">{error}</div>}
       {children}
       <div className="form-actions">
-        <button type="button" className="btn" onClick={onCancel}>
+        <button type="button" className="btn quiet" onClick={onCancel}>
           Cancel
         </button>
         <SubmitButton>{submitLabel}</SubmitButton>
@@ -280,11 +280,14 @@ function useModal() {
   return { open, show: () => setOpen(true), hide: () => setOpen(false) };
 }
 
-export function NewDealButton({ contacts, label = "+ New deal" }: { contacts: Contact[]; label?: string }) {
+export function NewDealButton({ contacts, label = "New deal" }: { contacts: Contact[]; label?: string }) {
   const m = useModal();
   return (
     <>
-      <button type="button" className="btn primary" onClick={m.show}>{label}</button>
+      <button type="button" className="btn primary" onClick={m.show} data-new title={`${label} (N)`}>
+        <PlusIcon />
+        {label}
+      </button>
       <Modal open={m.open} onClose={m.hide} title="New deal" wide>
         <ModalForm action={createDeal} onDone={m.hide} onCancel={m.hide} submitLabel="Create deal">
           <DealFields contacts={contacts} />
@@ -294,11 +297,14 @@ export function NewDealButton({ contacts, label = "+ New deal" }: { contacts: Co
   );
 }
 
-export function NewLeadButton({ contacts, label = "+ New lead" }: { contacts: Contact[]; label?: string }) {
+export function NewLeadButton({ contacts, label = "New lead" }: { contacts: Contact[]; label?: string }) {
   const m = useModal();
   return (
     <>
-      <button type="button" className="btn primary" onClick={m.show}>{label}</button>
+      <button type="button" className="btn primary" onClick={m.show} data-new title={`${label} (N)`}>
+        <PlusIcon />
+        {label}
+      </button>
       <Modal open={m.open} onClose={m.hide} title="New lead" wide>
         <ModalForm action={createLead} onDone={m.hide} onCancel={m.hide} submitLabel="Add lead">
           <LeadFields contacts={contacts} />
@@ -308,11 +314,14 @@ export function NewLeadButton({ contacts, label = "+ New lead" }: { contacts: Co
   );
 }
 
-export function NewContactButton({ label = "+ New contact" }: { label?: string }) {
+export function NewContactButton({ label = "New contact" }: { label?: string }) {
   const m = useModal();
   return (
     <>
-      <button type="button" className="btn primary" onClick={m.show}>{label}</button>
+      <button type="button" className="btn primary" onClick={m.show} data-new title={`${label} (N)`}>
+        <PlusIcon />
+        {label}
+      </button>
       <Modal open={m.open} onClose={m.hide} title="New contact" wide>
         <ModalForm action={createContact} onDone={m.hide} onCancel={m.hide} submitLabel="Add contact">
           <ContactFields />
@@ -341,7 +350,7 @@ export function LogCallButton({ lead, className = "btn primary" }: { lead: Lead;
             </label>
             <label className="field">
               Next step
-              <input name="next_step" placeholder="e.g. Call back, send checklist" />
+              <input name="next_step" placeholder="Call back, send checklist" />
             </label>
             <label className="field">
               Next step date

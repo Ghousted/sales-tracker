@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { CloseIcon } from "@/components/Icons";
 
+/** Modal driven by local state (new item, log call, scripts). */
 export default function Modal({
   open,
   onClose,
@@ -28,6 +30,7 @@ export default function Modal({
     <dialog
       ref={ref}
       className={`modal${wide ? " wide" : ""}`}
+      aria-label={title}
       onClose={onClose}
       onCancel={(e) => {
         e.preventDefault();
@@ -42,8 +45,8 @@ export default function Modal({
         <div className="modal-panel">
           <div className="modal-head">
             <h2>{title}</h2>
-            <button type="button" className="linkbtn modal-x" aria-label="Close" onClick={onClose}>
-              ✕
+            <button type="button" className="btn icon" aria-label="Close" title="Close (Esc)" onClick={onClose}>
+              <CloseIcon size={18} />
             </button>
           </div>
           {children}

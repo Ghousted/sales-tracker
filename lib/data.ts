@@ -18,6 +18,11 @@ export type Lead = {
   contact_id: number | null;
   contact_name: string | null;
   contact_role: string | null;
+  /** The linked contact, or else a contact at the same company. */
+  contact_ref_id: number | null;
+  contact_phone: string | null;
+  /** True when the contact was found by company name, not linked. */
+  contact_matched: boolean;
   tier: string | null;
   source: string | null;
   branches: number | null;
@@ -77,10 +82,24 @@ const DEAL_SELECT = `
          d.created_at::text AS created_at, d.updated_at::text AS updated_at
   FROM deals d LEFT JOIN contacts c ON c.id = d.contact_id`;
 
+// When a lead has no linked contact, fall back to a contact at the same company.
 const LEAD_SELECT = `
-  SELECT l.*, c.name AS contact_name, c.role AS contact_role, l.created_at::text AS created_at,
+  SELECT l.*,
+         COALESCE(c.id, m.id) AS contact_ref_id,
+         COALESCE(c.name, m.name) AS contact_name,
+         COALESCE(c.role, m.role) AS contact_role,
+         COALESCE(c.phone, m.phone) AS contact_phone,
+         (c.id IS NULL AND m.id IS NOT NULL) AS contact_matched,
+         l.created_at::text AS created_at,
          (SELECT d.id FROM deals d WHERE d.lead_id = l.id ORDER BY d.id LIMIT 1) AS deal_id
-  FROM leads l LEFT JOIN contacts c ON c.id = l.contact_id`;
+  FROM leads l
+  LEFT JOIN contacts c ON c.id = l.contact_id
+  LEFT JOIN LATERAL (
+    SELECT mc.id, mc.name, mc.role, mc.phone FROM contacts mc
+    WHERE l.contact_id IS NULL AND l.company IS NOT NULL
+      AND lower(trim(mc.company)) = lower(trim(l.company))
+    ORDER BY mc.id LIMIT 1
+  ) m ON true`;
 
 export async function listDeals(): Promise<Deal[]> {
   return sql<Deal>(`${DEAL_SELECT} ORDER BY d.updated_at DESC`);
