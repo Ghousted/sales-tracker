@@ -188,7 +188,7 @@ CREATE TABLE IF NOT EXISTS places_usage (
   searches INTEGER NOT NULL DEFAULT 0
 );
 
--- Brave web searches for each day (people search), so the app stays inside the free credit.
+-- SearXNG web searches for each day (people search), so the search engines behind it do not block the app.
 CREATE TABLE IF NOT EXISTS web_search_usage (
   day DATE PRIMARY KEY,
   searches INTEGER NOT NULL DEFAULT 0

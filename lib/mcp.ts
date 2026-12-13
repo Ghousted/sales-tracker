@@ -965,7 +965,7 @@ export const TOOLS: Tool[] = [
     name: "find_people",
     title: "Find people at a company",
     description:
-      "Finds real people at a company in the roles you want, from public LinkedIn profile results in Brave web search. Returns name, headline and LinkedIn URL. It does not open LinkedIn. Results can be out of date: prefer people with mentions_company true, and check the headline before you save them. Uses 1 web search from a daily limit.",
+      "Finds real people at a company in the roles you want, from public LinkedIn profile results, through the company's SearXNG (open-source web search). Returns name, headline and LinkedIn URL. It does not open LinkedIn. Results can be out of date. Prefer people with headline_names_company true (their current job). mentions_company alone can be a past job, so check the snippet before you save them. Uses 1 web search from a daily limit.",
     inputSchema: obj(
       {
         company: str("Company or brand name."),
