@@ -271,6 +271,7 @@ export function LeadsTable({ leads, today }: { leads: Lead[]; today: string }) {
                   <td><DueDate date={l.next_date} today={today} /></td>
                   <td>
                     {l.contact_name || (l.phone ? <span className="muted">Main line</span> : <span className="dim">None</span>)}
+                    {l.contact_matched && <span className="dim" title="Matched by company name. Not linked yet."> *</span>}
                     {(l.contact_phone || l.phone) && (
                       <a className="sub" href={`tel:${(l.contact_phone || l.phone || "").replace(/[^0-9+]/g, "")}`} onClick={(e) => e.stopPropagation()}>
                         {l.contact_phone || l.phone}

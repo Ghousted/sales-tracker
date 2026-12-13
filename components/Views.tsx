@@ -200,11 +200,12 @@ export async function LeadView({ id, error }: { id: string; error?: string }) {
             contacts={contacts}
             error={error}
           />
-          {lead.contact_id && (
+          {lead.contact_ref_id && (
             <p className="meta-line">
               <span>
-                Contact <Link href={`/contacts/${lead.contact_id}`}>{lead.contact_name}</Link>
+                Contact <Link href={`/contacts/${lead.contact_ref_id}`}>{lead.contact_name}</Link>
                 {lead.contact_role ? `, ${lead.contact_role}` : ""}
+                {lead.contact_matched && <span className="dim">. Matched by company name. Not linked yet.</span>}
               </span>
               {lead.contact_phone && <a href={`tel:${lead.contact_phone}`}>{lead.contact_phone}</a>}
             </p>
