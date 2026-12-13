@@ -5,14 +5,21 @@ import { redirect as nextRedirect, RedirectType } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { expectedToken, safeEqual } from "@/lib/session";
+import { insertLead, normalizeLead, updateLead } from "@/lib/leads";
+import { todayManila } from "@/lib/format";
 import {
+  CALL_OUTCOMES,
   CHANNELS,
   DEAL_STAGES,
-  LEAD_STATUSES,
+  DEAL_TYPES,
+  OUTCOME_STATUS,
+  SCRIPT_CATEGORIES,
   SESSION_COOKIE,
   SOURCES,
   TIERS,
 } from "@/lib/constants";
+
+export type ActionResult = { ok: true; id?: number } | { ok: false; error: string };
 
 /* ---------- helpers ---------- */
 
@@ -52,7 +59,7 @@ function oneOf<T extends readonly string[]>(value: string | null, allowed: T): T
 }
 
 function refreshAll() {
-  for (const p of ["/pipeline", "/deals", "/leads", "/contacts"]) revalidatePath(p);
+  for (const p of ["/pipeline", "/deals", "/leads", "/calls", "/contacts", "/playbook"]) revalidatePath(p);
 }
 
 /* ---------- auth ---------- */
@@ -127,33 +134,15 @@ export async function deleteContact(formData: FormData) {
 
 export async function saveLead(formData: FormData) {
   const id = int(formData, "id");
-  const company = str(formData, "company");
-  if (!company) redirect(id ? `/leads/${id}?error=company` : "/leads/new?error=company");
-  const values = [
-    company,
-    int(formData, "contact_id"),
-    oneOf(str(formData, "tier"), TIERS),
-    oneOf(str(formData, "source"), SOURCES),
-    int(formData, "branches"),
-    oneOf(str(formData, "status"), LEAD_STATUSES) ?? "New",
-    str(formData, "next_step"),
-    date(formData, "next_date"),
-  ];
+  const fields: Record<string, unknown> = {};
+  formData.forEach((v, k) => {
+    if (typeof v === "string") fields[k] = v;
+  });
+  const lead = normalizeLead(fields);
+  if (!lead) redirect(id ? `/leads/${id}?error=company` : "/leads/new?error=company");
   let savedId = id;
-  if (id) {
-    await sql(
-      `UPDATE leads SET company=$1, contact_id=$2, tier=$3, source=$4, branches=$5,
-       status=$6, next_step=$7, next_date=$8 WHERE id=$9`,
-      [...values, id]
-    );
-  } else {
-    const rows = await sql<{ id: number }>(
-      `INSERT INTO leads (company, contact_id, tier, source, branches, status, next_step, next_date)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-      values
-    );
-    savedId = rows[0].id;
-  }
+  if (id) await updateLead(id, lead);
+  else savedId = await insertLead(lead);
   refreshAll();
   redirect(`/leads/${savedId}`);
 }
@@ -182,8 +171,8 @@ export async function convertLead(formData: FormData) {
   const lead = leads[0];
   if (!lead) redirect("/leads");
   const rows = await sql<{ id: number }>(
-    `INSERT INTO deals (title, company, contact_id, lead_id, stage, tier, source, next_step, next_date)
-     VALUES ($1,$2,$3,$4,'Qualified',$5,$6,$7,$8) RETURNING id`,
+    `INSERT INTO deals (title, company, contact_id, lead_id, stage, deal_type, tier, source, next_step, next_date)
+     VALUES ($1,$2,$3,$4,'Free audit','Paid discovery',$5,$6,$7,$8) RETURNING id`,
     [
       lead.company,
       lead.company,
@@ -211,6 +200,7 @@ export async function saveDeal(formData: FormData) {
     str(formData, "company"),
     int(formData, "contact_id"),
     oneOf(str(formData, "stage"), DEAL_STAGES) ?? "Qualified",
+    oneOf(str(formData, "deal_type"), DEAL_TYPES),
     money(formData, "value"),
     oneOf(str(formData, "tier"), TIERS),
     oneOf(str(formData, "source"), SOURCES),
@@ -221,14 +211,14 @@ export async function saveDeal(formData: FormData) {
   let savedId = id;
   if (id) {
     await sql(
-      `UPDATE deals SET title=$1, company=$2, contact_id=$3, stage=$4, value=$5, tier=$6,
-       source=$7, next_step=$8, next_date=$9, expected_close=$10, updated_at=now() WHERE id=$11`,
+      `UPDATE deals SET title=$1, company=$2, contact_id=$3, stage=$4, deal_type=$5, value=$6, tier=$7,
+       source=$8, next_step=$9, next_date=$10, expected_close=$11, updated_at=now() WHERE id=$12`,
       [...values, id]
     );
   } else {
     const rows = await sql<{ id: number }>(
-      `INSERT INTO deals (title, company, contact_id, stage, value, tier, source, next_step, next_date, expected_close)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      `INSERT INTO deals (title, company, contact_id, stage, deal_type, value, tier, source, next_step, next_date, expected_close)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       values
     );
     savedId = rows[0].id;
@@ -282,4 +272,82 @@ export async function deleteNote(formData: FormData) {
   const entityId = int(formData, "entity_id");
   if (id) await sql(`DELETE FROM notes WHERE id=$1`, [id]);
   if (type && entityId) revalidatePath(`${NOTE_PATHS[type]}/${entityId}`);
+}
+
+/* ---------- calls ---------- */
+
+function failure(err: unknown): ActionResult {
+  console.error(err);
+  return { ok: false, error: "Something went wrong while saving. Please try again." };
+}
+
+/** Logs a cold call on a lead: adds a note, updates status, last contacted, and next step. */
+export async function logCall(formData: FormData): Promise<ActionResult> {
+  const id = int(formData, "lead_id");
+  const outcome = oneOf(str(formData, "outcome"), CALL_OUTCOMES);
+  if (!id || !outcome) return { ok: false, error: "Please choose how the call went." };
+  const note = str(formData, "note");
+  const nextStep = str(formData, "next_step");
+  const nextDate = date(formData, "next_date");
+  try {
+    await sql(
+      `UPDATE leads SET
+         last_contacted = $2,
+         status = CASE WHEN $3::text IS NULL OR status = 'Converted' THEN status ELSE $3 END,
+         next_step = COALESCE($4, next_step),
+         next_date = CASE WHEN $4::text IS NOT NULL OR $5::date IS NOT NULL THEN $5::date ELSE next_date END
+       WHERE id = $1`,
+      [id, todayManila(), OUTCOME_STATUS[outcome], nextStep, nextDate]
+    );
+    await sql(`INSERT INTO notes (entity_type, entity_id, body) VALUES ('lead', $1, $2)`, [
+      id,
+      `Call: ${outcome}${note ? `\n${note}` : ""}`,
+    ]);
+    refreshAll();
+    revalidatePath(`/leads/${id}`);
+    return { ok: true, id };
+  } catch (e) {
+    return failure(e);
+  }
+}
+
+/* ---------- scripts ---------- */
+
+export async function saveScript(formData: FormData): Promise<ActionResult> {
+  const id = int(formData, "id");
+  const category = oneOf(str(formData, "category"), SCRIPT_CATEGORIES);
+  const title = str(formData, "title")?.slice(0, 200) ?? null;
+  const body = str(formData, "body")?.slice(0, 20000) ?? null;
+  if (!category || !title || !body) return { ok: false, error: "Please fill in the category, title, and script." };
+  try {
+    if (id) {
+      await sql(`UPDATE scripts SET category=$1, title=$2, body=$3, updated_at=now() WHERE id=$4`, [
+        category,
+        title,
+        body,
+        id,
+      ]);
+    } else {
+      await sql(
+        `INSERT INTO scripts (category, title, body, sort_order)
+         VALUES ($1, $2, $3, COALESCE((SELECT MAX(sort_order) + 1 FROM scripts), 0))`,
+        [category, title, body]
+      );
+    }
+    revalidatePath("/scripts");
+    return { ok: true };
+  } catch (e) {
+    return failure(e);
+  }
+}
+
+export async function deleteScript(formData: FormData): Promise<ActionResult> {
+  const id = int(formData, "id");
+  try {
+    if (id) await sql(`DELETE FROM scripts WHERE id=$1`, [id]);
+    revalidatePath("/scripts");
+    return { ok: true };
+  } catch (e) {
+    return failure(e);
+  }
 }

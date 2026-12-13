@@ -6,7 +6,7 @@ export function StageBadge({ stage }: { stage: string }) {
 }
 
 export function StatusBadge({ status }: { status: string }) {
-  const cls = status === "Converted" ? "won" : status === "Not a fit" ? "lost" : "";
+  const cls = status === "Converted" ? "won" : status === "Not a fit" || status === "Do not contact" ? "lost" : "";
   return <span className={`badge ${cls}`}>{status}</span>;
 }
 

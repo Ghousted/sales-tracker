@@ -16,25 +16,27 @@ export default function MainLayout({
       <a href="#main" className="skip-link">
         Skip to content
       </a>
-      <header className="topbar">
-        <div className="topbar-inner">
+      <div className="shell">
+        <aside className="sidebar" aria-label="Sidebar">
           <Link href="/pipeline" className="brand">
             Sales Tracker
           </Link>
+          <NewButton />
           <Nav />
-          <div className="topbar-actions">
-            <NewButton />
+          <div className="sidebar-foot">
             <form action={logout}>
               <button type="submit" className="btn quiet small">
                 Sign out
               </button>
             </form>
           </div>
+        </aside>
+        <div className="shell-main">
+          <main id="main" className="page">
+            {children}
+          </main>
         </div>
-      </header>
-      <main id="main" className="page">
-        {children}
-      </main>
+      </div>
       {modal}
       <Shortcuts />
     </>

@@ -216,7 +216,7 @@ export function LeadsTable({ leads, today }: { leads: Lead[]; today: string }) {
         (l) =>
           (!status || l.status === status) &&
           (!tier || l.tier === tier) &&
-          matches(q, l.company, l.contact_name, l.contact_phone, l.source, l.next_step)
+          matches(q, l.company, l.contact_name, l.contact_phone, l.phone, l.city, l.website, l.source, l.next_step)
       ),
     [leads, q, status, tier]
   );
@@ -270,10 +270,10 @@ export function LeadsTable({ leads, today }: { leads: Lead[]; today: string }) {
                   <td className="wrap">{l.next_step || <span className="dim">None</span>}</td>
                   <td><DueDate date={l.next_date} today={today} /></td>
                   <td>
-                    {l.contact_name || <span className="dim">None</span>}
-                    {l.contact_phone && (
-                      <a className="sub" href={`tel:${l.contact_phone}`}>
-                        {l.contact_phone}
+                    {l.contact_name || (l.phone ? <span className="muted">Main line</span> : <span className="dim">None</span>)}
+                    {(l.contact_phone || l.phone) && (
+                      <a className="sub" href={`tel:${(l.contact_phone || l.phone || "").replace(/[^0-9+]/g, "")}`} onClick={(e) => e.stopPropagation()}>
+                        {l.contact_phone || l.phone}
                       </a>
                     )}
                   </td>

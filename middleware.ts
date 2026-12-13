@@ -16,6 +16,7 @@ export async function middleware(req: NextRequest) {
   return NextResponse.redirect(url);
 }
 
+// API routes check their own bearer token, so the cookie check skips them.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg).*)"],
+  matcher: ["/((?!api/|_next/static|_next/image|favicon.ico|icon.svg).*)"],
 };

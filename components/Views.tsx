@@ -7,7 +7,9 @@ import Notes from "@/components/Notes";
 import SubmitButton from "@/components/SubmitButton";
 import { StageBadge, StatusBadge } from "@/components/Badges";
 import { dealsForContact, getContact, getDeal, getLead, leadsForContact, listContacts } from "@/lib/data";
-import { formatDateTime, formatPeso } from "@/lib/format";
+import { formatDate, formatDateTime, formatPeso } from "@/lib/format";
+import { siteUrl } from "@/lib/links";
+import { LogCallButton } from "@/components/ActionDialog";
 
 function parseId(id: string): number {
   const n = Number(id);
@@ -103,6 +105,8 @@ export async function LeadView({ id, error }: { id: string; error?: string }) {
   const leadId = parseId(id);
   const [lead, contacts] = await Promise.all([getLead(leadId), listContacts()]);
   if (!lead) notFound();
+  const dnc = lead.status === "Do not contact";
+  const site = siteUrl(lead.website);
 
   return (
     <>
@@ -125,25 +129,82 @@ export async function LeadView({ id, error }: { id: string; error?: string }) {
               Delete
             </ConfirmButton>
           </form>
+          {lead.phone && !dnc && (
+            <a href={`tel:${lead.phone.replace(/[^0-9+]/g, "")}`} className="btn">
+              Call {lead.phone}
+            </a>
+          )}
+          {!dnc && lead.status !== "Converted" && <LogCallButton leadId={lead.id} company={lead.company} className="btn" />}
           {lead.deal_id ? (
             <Link href={`/deals/${lead.deal_id}`} className="btn">
               Open deal
             </Link>
           ) : (
-            <form action={convertLead}>
-              <input type="hidden" name="id" value={lead.id} />
-              <SubmitButton pendingText="Converting...">Convert to deal</SubmitButton>
-            </form>
+            !dnc && (
+              <form action={convertLead}>
+                <input type="hidden" name="id" value={lead.id} />
+                <SubmitButton pendingText="Converting...">Convert to deal</SubmitButton>
+              </form>
+            )
           )}
         </div>
       </div>
+      {dnc && (
+        <div className="dnc-banner" role="alert">
+          This company asked not to be contacted. Do not call or message them.
+        </div>
+      )}
       <div className="grid-2">
-        <div>
-          <LeadForm lead={lead} contacts={contacts} error={error} />
+        <div className="stack">
+          {(lead.brief || lead.signals || site || lead.last_contacted) && (
+            <section className="panel" aria-labelledby={`glance-${lead.id}`}>
+              <h2 id={`glance-${lead.id}`}>At a glance</h2>
+              <dl className="facts">
+                {lead.brief && (
+                  <>
+                    <dt>Brief</dt>
+                    <dd>{lead.brief}</dd>
+                  </>
+                )}
+                {lead.signals && (
+                  <>
+                    <dt>Signals</dt>
+                    <dd>{lead.signals}</dd>
+                  </>
+                )}
+                {site && (
+                  <>
+                    <dt>Website</dt>
+                    <dd>
+                      <a href={site} target="_blank" rel="noreferrer">
+                        {lead.website}
+                      </a>
+                    </dd>
+                  </>
+                )}
+                <dt>Last call</dt>
+                <dd>{lead.last_contacted ? formatDate(lead.last_contacted) : "Never"}</dd>
+                {lead.fit_score != null && (
+                  <>
+                    <dt>Fit</dt>
+                    <dd>{lead.fit_score}</dd>
+                  </>
+                )}
+              </dl>
+            </section>
+          )}
+          {/* Re-mount the form when the lead changes elsewhere (for example after logging a call), so it never shows stale values. */}
+          <LeadForm
+            key={[lead.status, lead.next_step, lead.next_date, lead.last_contacted, lead.phone].join("|")}
+            lead={lead}
+            contacts={contacts}
+            error={error}
+          />
           {lead.contact_id && (
             <p className="meta-line">
               <span>
                 Contact <Link href={`/contacts/${lead.contact_id}`}>{lead.contact_name}</Link>
+                {lead.contact_role ? `, ${lead.contact_role}` : ""}
               </span>
               {lead.contact_phone && <a href={`tel:${lead.contact_phone}`}>{lead.contact_phone}</a>}
             </p>

@@ -1,5 +1,5 @@
 import { saveContact, saveDeal, saveLead } from "@/app/actions";
-import { CHANNELS, DEAL_STAGES, LEAD_STATUSES, SOURCES, TIERS } from "@/lib/constants";
+import { CHANNELS, DEAL_STAGES, DEAL_TYPES, LEAD_STATUSES, SOURCES, TIERS } from "@/lib/constants";
 import type { Contact, Deal, Lead } from "@/lib/data";
 import CancelButton from "@/components/CancelButton";
 import Select from "@/components/Select";
@@ -75,6 +75,10 @@ export function DealForm({
           <Select name="stage" options={DEAL_STAGES} defaultValue={initialStage} placeholder={null} />
         </label>
         <label className="field">
+          Deal type
+          <Select name="deal_type" options={DEAL_TYPES} defaultValue={deal?.deal_type} />
+        </label>
+        <label className="field">
           Value (PHP)
           <input
             name="value"
@@ -146,10 +150,36 @@ export function LeadForm({
           <input name="branches" type="number" min={0} inputMode="numeric" defaultValue={lead?.branches ?? ""} />
         </label>
 
+        <div className="fieldset-title">For calling</div>
+        <label className="field">
+          Business phone
+          <input name="phone" type="tel" defaultValue={lead?.phone ?? ""} autoComplete="off" />
+        </label>
+        <label className="field">
+          Website
+          <input name="website" defaultValue={lead?.website ?? ""} placeholder="example.com" autoComplete="off" />
+        </label>
+        <label className="field">
+          City
+          <input name="city" defaultValue={lead?.city ?? ""} autoComplete="off" />
+        </label>
+        <label className="field">
+          Fit score (0-100)
+          <input name="fit_score" type="number" min={0} max={100} inputMode="numeric" defaultValue={lead?.fit_score ?? ""} />
+        </label>
+        <label className="field full">
+          Buying signals
+          <textarea name="signals" rows={2} defaultValue={lead?.signals ?? ""} placeholder="Opened a new branch, hiring inventory staff" />
+        </label>
+        <label className="field full">
+          Brief
+          <textarea name="brief" rows={3} defaultValue={lead?.brief ?? ""} placeholder="What they do, likely pain, suggested opening line" />
+        </label>
+
         <div className="fieldset-title">Next step</div>
         <label className="field">
           What happens next
-          <input name="next_step" defaultValue={lead?.next_step ?? ""} placeholder="Send first message" autoComplete="off" />
+          <input name="next_step" defaultValue={lead?.next_step ?? ""} placeholder="First call" autoComplete="off" />
         </label>
         <label className="field">
           Due date
@@ -164,6 +194,10 @@ export function LeadForm({
         <label className="field">
           Source
           <Select name="source" options={SOURCES} defaultValue={lead?.source} />
+        </label>
+        <label className="field full">
+          Where the info came from (link)
+          <input name="source_url" defaultValue={lead?.source_url ?? ""} autoComplete="off" />
         </label>
       </div>
       <Actions editing={editing} createLabel="Add lead" fallbackHref="/leads" />
