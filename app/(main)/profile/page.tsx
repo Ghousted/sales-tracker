@@ -2,8 +2,9 @@ import { headers } from "next/headers";
 import CopyButton from "@/components/CopyButton";
 import { ApiKeyMaker, PasswordForm, ProfileForm, RevokeKeyButton } from "@/components/Settings";
 import { requireContext } from "@/lib/auth";
-import { listApiKeys } from "@/lib/apiKeys";
-import { formatDate } from "@/lib/format";
+import { listActivity, listApiKeys } from "@/lib/apiKeys";
+import { formatDate, timeAgo } from "@/lib/format";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Profile" };
@@ -11,7 +12,7 @@ export const metadata = { title: "Profile" };
 export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ setup?: string }> }) {
   const { setup } = await searchParams;
   const { user, workspace, workspaces } = await requireContext();
-  const keys = await listApiKeys(user.id);
+  const [keys, activity] = await Promise.all([listApiKeys(user.id), listActivity(workspace.id)]);
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "your-app.vercel.app";
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
@@ -51,8 +52,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
       <section className="panel" aria-labelledby="keys-title">
         <h2 id="keys-title">Agent access</h2>
         <p className="muted">
-          An API key lets an AI agent work in one company: read its ICPs, search for businesses, add leads and save
-          contacts. Each key works only in the company you choose.
+          An API key lets an AI agent work in one company. Read-only keys can look at leads, deals and ICPs but cannot
+          change anything.
         </p>
         <ApiKeyMaker workspaces={workspaces.map((w) => ({ id: w.id, name: w.name }))} current={workspace.id} />
         {keys.length > 0 && (
@@ -60,13 +61,34 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
             {keys.map((k) => (
               <li key={k.id}>
                 <div className="grow">
-                  <strong>{k.name}</strong>
+                  <strong>{k.name}</strong>{" "}
+                  <span className={`badge${k.scope === "read" ? "" : " blue"}`}>{k.scope === "read" ? "Read only" : "Read and write"}</span>
                   <div className="muted">
                     {k.workspace_name} · <code>{k.key_prefix}…</code> · made {formatDate(k.created_at)} ·{" "}
                     {k.last_used_at ? `last used ${formatDate(k.last_used_at)}` : "never used"}
                   </div>
                 </div>
                 <RevokeKeyButton id={k.id} name={k.name} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="panel" aria-labelledby="activity-title">
+        <h2 id="activity-title">Agent activity in {workspace.name}</h2>
+        {activity.length === 0 ? (
+          <p className="muted">No agent changes yet.</p>
+        ) : (
+          <ul className="row-list">
+            {activity.map((a) => (
+              <li key={a.id}>
+                <div className="grow">
+                  {a.entity_type && a.entity_id ? <Link href={`/${a.entity_type}s/${a.entity_id}`}>{a.summary}</Link> : a.summary}
+                  <div className="muted">
+                    {a.agent_name} · {timeAgo(a.created_at)}
+                  </div>
+                </div>
               </li>
             ))}
           </ul>

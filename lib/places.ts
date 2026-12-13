@@ -8,6 +8,14 @@ export function dailyLimit(): number {
   return Number.isInteger(n) && n >= 0 ? n : 30;
 }
 
+/** Google searches used today and the daily limit, for all companies together. */
+export async function placesUsage(): Promise<{ used_today: number; daily_limit: number; left_today: number; enabled: boolean }> {
+  const limit = dailyLimit();
+  const rows = await sql<{ searches: number }>(`SELECT searches FROM places_usage WHERE day = $1`, [todayManila()]);
+  const used = rows[0]?.searches ?? 0;
+  return { used_today: used, daily_limit: limit, left_today: Math.max(0, limit - used), enabled: Boolean(process.env.GOOGLE_PLACES_API_KEY) };
+}
+
 /** Counts one search. Returns false when today's limit is already used, and then counts nothing. */
 async function takeSearch(): Promise<{ ok: boolean; used: number; limit: number }> {
   const limit = dailyLimit();

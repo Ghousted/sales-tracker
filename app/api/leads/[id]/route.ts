@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { sql } from "@/lib/db";
-import { authorize } from "@/lib/apiAuth";
+import { authorize, logActivity } from "@/lib/apiAuth";
 import { insertNote, normalizePatch, patchLead } from "@/lib/leads";
 
 export const runtime = "nodejs";
@@ -42,7 +42,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
  * Leads marked "Do not contact" or "Converted" cannot be changed through the API.
  */
 export async function PATCH(req: NextRequest, { params }: Ctx) {
-  const auth = await authorize(req);
+  const auth = await authorize(req, { write: true });
   if ("denied" in auth) return auth.denied;
   const { id } = await params;
   const lead = await findLead(auth.ws, id);
@@ -74,5 +74,11 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (updated.length === 0 && !note) {
     return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
   }
+  await logActivity(
+    auth.agent,
+    "update_lead",
+    `Updated ${lead.company}: ${[...updated, ...(note ? ["note"] : [])].join(", ")}`,
+    { type: "lead", id: lead.id }
+  );
   return NextResponse.json({ id: lead.id, updated, note_added: Boolean(note) });
 }

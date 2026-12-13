@@ -159,6 +159,13 @@ export function ApiKeyMaker({
               ))}
             </select>
           </label>
+          <label className="field">
+            Access
+            <select name="scope" defaultValue="write">
+              <option value="write">Read and write</option>
+              <option value="read">Read only</option>
+            </select>
+          </label>
         </div>
         <div className="form-actions">
           <SubmitButton pendingText="Making key...">Make API key</SubmitButton>

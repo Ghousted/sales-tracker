@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { bearer, workspaceForToken } from "@/lib/apiAuth";
+import { agentForToken, bearer, type Agent } from "@/lib/apiAuth";
 import { getPrompt, INSTRUCTIONS, PROMPTS, ToolError, TOOLS } from "@/lib/mcp";
 
 export const runtime = "nodejs";
@@ -18,7 +18,9 @@ type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; par
 const ok = (id: Rpc["id"], result: unknown) => ({ jsonrpc: "2.0", id, result });
 const fail = (id: Rpc["id"], code: number, message: string) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
-async function handle(ws: number, msg: Rpc) {
+async function handle(agent: Agent, msg: Rpc) {
+  const ws = agent.ws;
+  const visible = TOOLS.filter((t) => !t.write || agent.scope === "write");
   const id = msg.id;
   const isNotification = id === undefined;
   // A response from the client to a server request. This server sends none, so ignore it.
@@ -33,7 +35,7 @@ async function handle(ws: number, msg: Rpc) {
       return ok(id, {
         protocolVersion: SUPPORTED.includes(asked) ? asked : SUPPORTED[0],
         capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
-        serverInfo: { name: "sales-tracker", title: "Sales Tracker", version: "1.0.0" },
+        serverInfo: { name: "sales-tracker", title: "Sales Tracker", version: "1.1.0" },
         instructions: INSTRUCTIONS,
       });
     }
@@ -41,7 +43,7 @@ async function handle(ws: number, msg: Rpc) {
       return ok(id, {});
     case "tools/list":
       return ok(id, {
-        tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({
+        tools: visible.map(({ name, title, description, inputSchema, annotations }) => ({
           name,
           title,
           description,
@@ -52,9 +54,12 @@ async function handle(ws: number, msg: Rpc) {
     case "tools/call": {
       const tool = TOOLS.find((t) => t.name === p.name);
       if (!tool) return fail(id, -32602, `Unknown tool: ${String(p.name)}`);
+      if (tool.write && agent.scope !== "write") {
+        return ok(id, { content: [{ type: "text", text: "This API key is read-only. Ask for a key with write access." }], isError: true });
+      }
       const args = p.arguments && typeof p.arguments === "object" && !Array.isArray(p.arguments) ? (p.arguments as Record<string, unknown>) : {};
       try {
-        const result = await tool.run(ws, args);
+        const result = await tool.run(ws, args, agent);
         return ok(id, {
           content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
           structuredContent: result,
@@ -93,8 +98,8 @@ function unauthorized() {
 }
 
 export async function POST(req: NextRequest) {
-  const ws = await workspaceForToken(bearer(req));
-  if (ws === null) return unauthorized();
+  const agent = await agentForToken(bearer(req));
+  if (!agent) return unauthorized();
 
   let body: unknown;
   try {
@@ -108,7 +113,7 @@ export async function POST(req: NextRequest) {
   if (messages.length === 0 || messages.length > 50) {
     return NextResponse.json(fail(null, -32600, "Invalid request"), { status: 400 });
   }
-  const replies = (await Promise.all(messages.map((m) => handle(ws, m && typeof m === "object" ? m : {})))).filter(
+  const replies = (await Promise.all(messages.map((m) => handle(agent, m && typeof m === "object" ? m : {})))).filter(
     (r): r is NonNullable<typeof r> => r !== null
   );
   // Only notifications or responses: accept with no body.

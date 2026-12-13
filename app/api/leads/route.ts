@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { sql } from "@/lib/db";
-import { authorize } from "@/lib/apiAuth";
+import { authorize, logActivity } from "@/lib/apiAuth";
 import { findDuplicate, insertLead, insertNote, normalizeLead } from "@/lib/leads";
 
 export const runtime = "nodejs";
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
  * Duplicates (same company name or website domain) are skipped, including any lead marked "Do not contact".
  */
 export async function POST(req: NextRequest) {
-  const auth = await authorize(req);
+  const auth = await authorize(req, { write: true });
   if ("denied" in auth) return auth.denied;
   const ws = auth.ws;
 
@@ -83,6 +83,7 @@ export async function POST(req: NextRequest) {
     const id = await insertLead(ws, lead);
     await insertNote(ws, "lead", id, "Added by the leads API.");
     created.push({ id, company: lead.company });
+    await logActivity(auth.agent, "add_lead", `Added lead ${lead.company}`, { type: "lead", id });
   }
 
   return NextResponse.json({ created, skipped }, { status: created.length ? 201 : 200 });

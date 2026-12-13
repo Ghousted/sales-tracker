@@ -1,11 +1,14 @@
 // MCP tools and prompts for AI agents. Every call works inside one workspace, chosen by the API key.
 
 import { sql } from "@/lib/db";
-import { CHANNELS, LEAD_STATUSES, SOURCES, TIERS } from "@/lib/constants";
-import { getIcp, getLead, listIcps, type Icp } from "@/lib/data";
+import { logActivity, type Agent } from "@/lib/apiAuth";
+import { CHANNELS, DEAL_STAGES, DEAL_TYPES, LEAD_STATUSES, OPEN_STAGES, SOURCES, TIERS } from "@/lib/constants";
+import { callQueue, getDeal, getIcp, getLead, listIcps, type Icp } from "@/lib/data";
+import { FetchError, fetchSite } from "@/lib/fetchSite";
+import { todayManila } from "@/lib/format";
 import { findDuplicate, insertLead, insertNote, normalizeLead, normalizePatch, patchLead } from "@/lib/leads";
 import { findContactDuplicate, insertContact, normalizeContact } from "@/lib/contacts";
-import { searchPlaces } from "@/lib/places";
+import { placesUsage, searchPlaces } from "@/lib/places";
 
 type Json = Record<string, unknown>;
 type Schema = Json;
@@ -18,7 +21,9 @@ type Tool = {
   description: string;
   inputSchema: Schema;
   annotations?: Json;
-  run: (ws: number, args: Json) => Promise<unknown>;
+  /** Changes data. Read-only keys cannot see or call these tools. */
+  write?: boolean;
+  run: (ws: number, args: Json, agent: Agent) => Promise<unknown>;
 };
 
 /* ---------- schema helpers ---------- */
@@ -104,6 +109,73 @@ async function saveContact(ws: number, raw: Json): Promise<{ id: number; name: s
   return { id: await insertContact(ws, c), name: c.name, existing: false };
 }
 
+const DEAL_PROPS = {
+  company: str("Company name."),
+  contact_id: int("Saved contact to link. Get ids from list_contacts."),
+  stage: str("Pipeline stage.", { enum: [...DEAL_STAGES] }),
+  deal_type: str("Deal type.", { enum: [...DEAL_TYPES] }),
+  value: { type: "number", description: "Expected value in pesos.", minimum: 0 },
+  tier: str("Tier.", { enum: [...TIERS] }),
+  source: str("Where the deal came from.", { enum: [...SOURCES] }),
+  next_step: str("Next step, for example 'Send proposal'."),
+  next_date: str("Due date for the next step, YYYY-MM-DD.", { pattern: "^\\d{4}-\\d{2}-\\d{2}$" }),
+  expected_close: str("Expected close date, YYYY-MM-DD.", { pattern: "^\\d{4}-\\d{2}-\\d{2}$" }),
+};
+
+type DealPatch = Partial<{
+  title: string;
+  company: string | null;
+  contact_id: number | null;
+  stage: string;
+  deal_type: string | null;
+  value: number;
+  tier: string | null;
+  source: string | null;
+  next_step: string | null;
+  next_date: string | null;
+  expected_close: string | null;
+}>;
+
+/** Cleans deal fields from an agent. Only fields that were sent are returned; null clears a field. */
+async function dealFields(ws: number, a: Json): Promise<DealPatch> {
+  const d: DealPatch = {};
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(a, k);
+  const text = (v: unknown, max = 300) => (v === null || v === undefined || String(v).trim() === "" ? null : String(v).trim().slice(0, max));
+  const pick = (v: unknown, list: readonly string[]) => (typeof v === "string" && list.includes(v) ? v : null);
+  const day = (v: unknown) => {
+    const t = text(v, 10);
+    if (t === null) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) throw new ToolError(`Dates must be YYYY-MM-DD, not "${t}".`);
+    return t;
+  };
+  if (has("company")) d.company = text(a.company);
+  if (has("stage")) {
+    const s = pick(a.stage, DEAL_STAGES);
+    if (!s) throw new ToolError(`Stage must be one of: ${DEAL_STAGES.join(", ")}.`);
+    d.stage = s;
+  }
+  if (has("deal_type")) d.deal_type = pick(a.deal_type, DEAL_TYPES);
+  if (has("tier")) d.tier = pick(a.tier, TIERS);
+  if (has("source")) d.source = pick(a.source, SOURCES);
+  if (has("value")) {
+    const v = Number(a.value ?? 0);
+    if (!Number.isFinite(v) || v < 0) throw new ToolError("Value must be a number of 0 or more.");
+    d.value = Math.round(v);
+  }
+  if (has("next_step")) d.next_step = text(a.next_step, 500);
+  if (has("next_date")) d.next_date = day(a.next_date);
+  if (has("expected_close")) d.expected_close = day(a.expected_close);
+  if (has("contact_id")) {
+    const id = num(a.contact_id);
+    if (id) {
+      const r = await sql(`SELECT 1 FROM contacts WHERE id = $1 AND workspace_id = $2`, [id, ws]);
+      if (!r.length) throw new ToolError("Contact not found.");
+    }
+    d.contact_id = id;
+  }
+  return d;
+}
+
 /* ---------- tools ---------- */
 
 export const TOOLS: Tool[] = [
@@ -111,11 +183,11 @@ export const TOOLS: Tool[] = [
     name: "get_workspace",
     title: "Get workspace",
     description:
-      "Start here. Returns the company you are finding leads for (what it sells), its active ICPs with full details, and lead counts by status.",
+      "Start here. Returns the company you are finding leads for (what it sells), its active ICPs with full details, lead counts by status, open deals, and how many Google searches are left today.",
     inputSchema: obj({}),
     annotations: { readOnlyHint: true },
-    async run(ws) {
-      const [w, icps, counts] = await Promise.all([
+    async run(ws, _a, agent) {
+      const [w, icps, counts, deals, google] = await Promise.all([
         sql<{ name: string; description: string | null; website: string | null }>(
           `SELECT name, description, website FROM workspaces WHERE id = $1`,
           [ws]
@@ -125,6 +197,11 @@ export const TOOLS: Tool[] = [
           `SELECT status, COUNT(*)::int AS n FROM leads WHERE workspace_id = $1 GROUP BY status`,
           [ws]
         ),
+        sql<{ stage: string; n: number; value: number }>(
+          `SELECT stage, COUNT(*)::int AS n, COALESCE(SUM(value), 0)::float AS value FROM deals WHERE workspace_id = $1 GROUP BY stage`,
+          [ws]
+        ),
+        placesUsage(),
       ]);
       return {
         company: w[0]?.name,
@@ -132,7 +209,18 @@ export const TOOLS: Tool[] = [
         website: w[0]?.website,
         active_icps: icps.map(icpView),
         leads_by_status: Object.fromEntries(counts.map((c) => [c.status, c.n])),
-        allowed_values: { tier: TIERS, source: SOURCES, status: LEAD_STATUSES, channel: CHANNELS },
+        deals_by_stage: Object.fromEntries(deals.map((d) => [d.stage, { count: d.n, value: d.value }])),
+        google_searches: google,
+        you: { agent: agent.name, access: agent.scope === "write" ? "read and write" : "read only" },
+        today: todayManila(),
+        allowed_values: {
+          tier: TIERS,
+          source: SOURCES,
+          status: LEAD_STATUSES,
+          channel: CHANNELS,
+          deal_stage: DEAL_STAGES,
+          deal_type: DEAL_TYPES,
+        },
       };
     },
   },
@@ -286,7 +374,8 @@ export const TOOLS: Tool[] = [
       ["leads"]
     ),
     annotations: { destructiveHint: false, idempotentHint: true },
-    async run(ws, a) {
+    write: true,
+    async run(ws, a, agent) {
       const items = arr(a.leads);
       if (items.length === 0) throw new ToolError("Send at least one lead.");
       if (items.length > 50) throw new ToolError("Send at most 50 leads per call.");
@@ -314,7 +403,8 @@ export const TOOLS: Tool[] = [
           if (saved) contacts.push(saved);
         }
         if (contacts[0]) await sql(`UPDATE leads SET contact_id = $1 WHERE id = $2`, [contacts[0].id, id]);
-        await insertNote(ws, "lead", id, "Added by an AI agent through MCP.");
+        await insertNote(ws, "lead", id, `Added by the agent "${agent.name}" through MCP.`);
+        await logActivity(agent, "add_lead", `Added lead ${lead.company}${contacts.length ? ` with ${contacts.length} contact(s)` : ""}`, { type: "lead", id });
         created.push({ id, company: lead.company, contacts });
       }
       return { created, skipped };
@@ -335,16 +425,20 @@ export const TOOLS: Tool[] = [
       },
       ["id"]
     ),
-    async run(ws, a) {
+    write: true,
+    async run(ws, a, agent) {
       const id = num(a.id);
-      const rows = id ? await sql<{ status: string }>(`SELECT status FROM leads WHERE id = $1 AND workspace_id = $2`, [id, ws]) : [];
+      const rows = id
+        ? await sql<{ status: string; company: string }>(`SELECT status, company FROM leads WHERE id = $1 AND workspace_id = $2`, [id, ws])
+        : [];
       if (!id || !rows[0]) throw new ToolError("Lead not found.");
       if (rows[0].status === "Do not contact" || rows[0].status === "Converted")
         throw new ToolError(`Lead is "${rows[0].status}" and cannot be changed by an agent.`);
       const updated = await patchLead(ws, id, normalizePatch(a));
       const note = typeof a.note === "string" ? a.note.trim().slice(0, 4000) : "";
-      if (note) await insertNote(ws, "lead", id, `Agent: ${note}`);
+      if (note) await insertNote(ws, "lead", id, `${agent.name}: ${note}`);
       if (updated.length === 0 && !note) throw new ToolError("Nothing to update.");
+      await logActivity(agent, "update_lead", `Updated ${rows[0].company}: ${[...updated, ...(note ? ["note"] : [])].join(", ")}`, { type: "lead", id });
       return { id, updated, note_added: Boolean(note) };
     },
   },
@@ -365,7 +459,8 @@ export const TOOLS: Tool[] = [
       ["contacts"]
     ),
     annotations: { destructiveHint: false, idempotentHint: true },
-    async run(ws, a) {
+    write: true,
+    async run(ws, a, agent) {
       const items = arr(a.contacts).slice(0, 50);
       const results: Json[] = [];
       for (const raw of items) {
@@ -388,6 +483,13 @@ export const TOOLS: Tool[] = [
           );
           linked = r.length > 0;
         }
+        if (!saved.existing || linked)
+          await logActivity(
+            agent,
+            "save_contact",
+            `${saved.existing ? "Linked" : "Saved"} contact ${saved.name}${linked ? ` to lead ${leadId}` : ""}`,
+            { type: "contact", id: saved.id }
+          );
         results.push({ ...saved, linked_to_lead: linked ? leadId : null });
       }
       return { results };
@@ -430,7 +532,8 @@ export const TOOLS: Tool[] = [
       },
       ["entity_type", "id", "body"]
     ),
-    async run(ws, a) {
+    write: true,
+    async run(ws, a, agent) {
       const tables = { lead: "leads", deal: "deals", contact: "contacts" } as const;
       const type = a.entity_type as keyof typeof tables;
       const id = num(a.id);
@@ -438,8 +541,235 @@ export const TOOLS: Tool[] = [
       if (!tables[type] || !id || !body) throw new ToolError("Give entity_type, id and body.");
       const found = await sql(`SELECT 1 FROM ${tables[type]} WHERE id = $1 AND workspace_id = $2`, [id, ws]);
       if (!found.length) throw new ToolError("Record not found.");
-      await insertNote(ws, type, id, `Agent: ${body}`);
+      await insertNote(ws, type, id, `${agent.name}: ${body}`);
+      await logActivity(agent, "add_note", `Added a note to ${type} ${id}`, { type, id });
       return { ok: true };
+    },
+  },
+  {
+    name: "list_deals",
+    title: "List deals",
+    description: "Lists deals in the pipeline, most recently changed first. Filter by stage, open deals only, or a search text.",
+    inputSchema: obj({
+      stage: str("Only deals in this stage.", { enum: [...DEAL_STAGES] }),
+      open_only: { type: "boolean", description: "Only deals that are not Won or Lost." },
+      search: str("Text to find in the title or company."),
+      limit: int("Maximum results, 1 to 200. Default 50.", { minimum: 1, maximum: 200 }),
+    }),
+    annotations: { readOnlyHint: true },
+    async run(ws, a) {
+      const limit = Math.min(200, Math.max(1, Number(a.limit) || 50));
+      const stage = typeof a.stage === "string" && (DEAL_STAGES as readonly string[]).includes(a.stage) ? a.stage : null;
+      const search = typeof a.search === "string" && a.search.trim() ? `%${a.search.trim()}%` : null;
+      const rows = await sql(
+        `SELECT d.id, d.title, d.company, d.stage, d.deal_type, d.value::float AS value, d.next_step, d.next_date::text AS next_date,
+                d.expected_close::text AS expected_close, d.lead_id, d.contact_id, c.name AS contact, d.updated_at::text AS updated_at
+         FROM deals d LEFT JOIN contacts c ON c.id = d.contact_id
+         WHERE d.workspace_id = $1 AND ($2::text IS NULL OR d.stage = $2)
+           AND ($3::boolean IS NOT TRUE OR d.stage = ANY($4::text[]))
+           AND ($5::text IS NULL OR d.title ILIKE $5 OR d.company ILIKE $5)
+         ORDER BY d.updated_at DESC LIMIT ${limit}`,
+        [ws, stage, a.open_only === true, OPEN_STAGES as unknown as string[], search]
+      );
+      return { count: rows.length, deals: rows };
+    },
+  },
+  {
+    name: "get_deal",
+    title: "Get deal",
+    description: "Returns one deal with all fields, its contact and recent notes.",
+    inputSchema: obj({ id: int("Deal id.") }, ["id"]),
+    annotations: { readOnlyHint: true },
+    async run(ws, a) {
+      const id = num(a.id);
+      const deal = id ? await getDeal(ws, id) : null;
+      if (!deal) throw new ToolError("Deal not found.");
+      const [contact, notes] = await Promise.all([
+        deal.contact_id
+          ? sql(`SELECT id, name, role, email, phone, channel, linkedin FROM contacts WHERE id = $1 AND workspace_id = $2`, [deal.contact_id, ws])
+          : Promise.resolve([]),
+        sql(
+          `SELECT body, created_at::text AS created_at FROM notes
+           WHERE workspace_id = $1 AND entity_type = 'deal' AND entity_id = $2 ORDER BY created_at DESC LIMIT 20`,
+          [ws, deal.id]
+        ),
+      ]);
+      return { deal, contact: contact[0] ?? null, notes };
+    },
+  },
+  {
+    name: "add_deal",
+    title: "Add deal",
+    description: "Adds a deal to the pipeline. To turn an existing lead into a deal, use convert_lead instead.",
+    inputSchema: obj(
+      {
+        title: str("Deal name, for example 'Branch inventory system'."),
+        ...DEAL_PROPS,
+      },
+      ["title"]
+    ),
+    write: true,
+    async run(ws, a, agent) {
+      const title = typeof a.title === "string" ? a.title.trim().slice(0, 300) : "";
+      if (!title) throw new ToolError("Give a title.");
+      const d = await dealFields(ws, a);
+      const rows = await sql<{ id: number }>(
+        `INSERT INTO deals (workspace_id, title, company, contact_id, stage, deal_type, value, tier, source, next_step, next_date, expected_close)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+        [ws, title, d.company ?? null, d.contact_id ?? null, d.stage ?? "Qualified", d.deal_type ?? null, d.value ?? 0,
+         d.tier ?? null, d.source ?? "Agent research", d.next_step ?? null, d.next_date ?? null, d.expected_close ?? null]
+      );
+      const id = rows[0].id;
+      await insertNote(ws, "deal", id, `Added by the agent "${agent.name}" through MCP.`);
+      await logActivity(agent, "add_deal", `Added deal ${title}`, { type: "deal", id });
+      return { id, title, stage: d.stage ?? "Qualified" };
+    },
+  },
+  {
+    name: "update_deal",
+    title: "Update deal",
+    description:
+      "Changes a deal, for example to move it to another stage or set the next step. Only the fields you send change. 'note' adds a note. Send null to clear a field.",
+    inputSchema: obj(
+      {
+        id: int("Deal id."),
+        title: str("New deal name."),
+        ...DEAL_PROPS,
+        note: str("A note to add to the deal."),
+      },
+      ["id"]
+    ),
+    write: true,
+    async run(ws, a, agent) {
+      const id = num(a.id);
+      const found = id
+        ? await sql<{ title: string; stage: string }>(`SELECT title, stage FROM deals WHERE id = $1 AND workspace_id = $2`, [id, ws])
+        : [];
+      if (!id || !found[0]) throw new ToolError("Deal not found.");
+      const d = await dealFields(ws, a);
+      if (typeof a.title === "string" && a.title.trim()) d.title = a.title.trim().slice(0, 300);
+      const keys = Object.keys(d) as (keyof typeof d)[];
+      if (keys.length) {
+        const sets = keys.map((k, i) => `${k} = $${i + 3}`);
+        await sql(`UPDATE deals SET ${sets.join(", ")}, updated_at = now() WHERE id = $1 AND workspace_id = $2`, [id, ws, ...keys.map((k) => d[k])]);
+      }
+      const note = typeof a.note === "string" ? a.note.trim().slice(0, 4000) : "";
+      if (note) await insertNote(ws, "deal", id, `${agent.name}: ${note}`);
+      if (!keys.length && !note) throw new ToolError("Nothing to update.");
+      const moved = d.stage && d.stage !== found[0].stage ? ` (stage ${found[0].stage} to ${d.stage})` : "";
+      await logActivity(agent, "update_deal", `Updated deal ${found[0].title}: ${[...keys, ...(note ? ["note"] : [])].join(", ")}${moved}`, { type: "deal", id });
+      return { id, updated: keys, note_added: Boolean(note) };
+    },
+  },
+  {
+    name: "convert_lead",
+    title: "Convert lead to deal",
+    description:
+      "Turns a lead into a deal in the pipeline and marks the lead Converted. The deal keeps the lead's company, contact, tier, source and next step.",
+    inputSchema: obj(
+      {
+        lead_id: int("Lead id."),
+        title: str("Deal name. Defaults to the company name."),
+        stage: str("Starting stage. Defaults to Free audit.", { enum: OPEN_STAGES as unknown as string[] }),
+        deal_type: str("Deal type. Defaults to Paid discovery.", { enum: [...DEAL_TYPES] }),
+        value: { type: "number", description: "Expected value in pesos.", minimum: 0 },
+        note: str("A note to add to the new deal."),
+      },
+      ["lead_id"]
+    ),
+    write: true,
+    async run(ws, a, agent) {
+      const leadId = num(a.lead_id);
+      const rows = leadId
+        ? await sql<{ company: string; contact_id: number | null; tier: string | null; source: string | null; next_step: string | null; next_date: string | null; status: string }>(
+            `SELECT company, contact_id, tier, source, next_step, next_date::text AS next_date, status FROM leads WHERE id = $1 AND workspace_id = $2`,
+            [leadId, ws]
+          )
+        : [];
+      const lead = rows[0];
+      if (!leadId || !lead) throw new ToolError("Lead not found.");
+      if (lead.status === "Converted") throw new ToolError("This lead is already converted.");
+      if (lead.status === "Do not contact") throw new ToolError("This lead is marked Do not contact.");
+      const stage = typeof a.stage === "string" && (OPEN_STAGES as readonly string[]).includes(a.stage) ? a.stage : "Free audit";
+      const type = typeof a.deal_type === "string" && (DEAL_TYPES as readonly string[]).includes(a.deal_type) ? a.deal_type : "Paid discovery";
+      const value = Number.isFinite(Number(a.value)) && Number(a.value) >= 0 ? Math.round(Number(a.value)) : 0;
+      const title = typeof a.title === "string" && a.title.trim() ? a.title.trim().slice(0, 300) : lead.company;
+      const deal = await sql<{ id: number }>(
+        `INSERT INTO deals (workspace_id, title, company, contact_id, lead_id, stage, deal_type, value, tier, source, next_step, next_date)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+        [ws, title, lead.company, lead.contact_id, leadId, stage, type, value, lead.tier, lead.source, lead.next_step, lead.next_date]
+      );
+      await sql(`UPDATE leads SET status = 'Converted' WHERE id = $1 AND workspace_id = $2`, [leadId, ws]);
+      const note = typeof a.note === "string" ? a.note.trim().slice(0, 4000) : "";
+      if (note) await insertNote(ws, "deal", deal[0].id, `${agent.name}: ${note}`);
+      await logActivity(agent, "convert_lead", `Converted lead ${lead.company} to a deal (${stage})`, { type: "deal", id: deal[0].id });
+      return { deal_id: deal[0].id, lead_id: leadId, stage, deal_type: type, value };
+    },
+  },
+  {
+    name: "get_due_today",
+    title: "Get today's follow-ups",
+    description:
+      "Returns what needs attention today: overdue and due-today next steps on leads and open deals, and the call queue (best-fit leads to call first). Use it to plan the day.",
+    inputSchema: obj({ queue_size: int("How many leads from the call queue. Default 15.", { minimum: 1, maximum: 50 }) }),
+    annotations: { readOnlyHint: true },
+    async run(ws, a) {
+      const today = todayManila();
+      const size = Math.min(50, Math.max(1, Number(a.queue_size) || 15));
+      const [leads, deals, queue] = await Promise.all([
+        sql<{ id: number; company: string; status: string; next_step: string | null; next_date: string; phone: string | null; contact: string | null }>(
+          `SELECT l.id, l.company, l.status, l.next_step, l.next_date::text AS next_date, COALESCE(c.phone, l.phone) AS phone, c.name AS contact
+           FROM leads l LEFT JOIN contacts c ON c.id = l.contact_id
+           WHERE l.workspace_id = $1 AND l.next_date <= $2 AND l.status <> ALL($3::text[])
+           ORDER BY l.next_date, l.id`,
+          [ws, today, ["Converted", "Do not contact", "Not a fit"]]
+        ),
+        sql<{ id: number; title: string; company: string | null; stage: string; value: number; next_step: string | null; next_date: string; contact: string | null }>(
+          `SELECT d.id, d.title, d.company, d.stage, d.value::float AS value, d.next_step, d.next_date::text AS next_date, c.name AS contact
+           FROM deals d LEFT JOIN contacts c ON c.id = d.contact_id
+           WHERE d.workspace_id = $1 AND d.next_date <= $2 AND d.stage = ANY($3::text[])
+           ORDER BY d.next_date, d.value DESC`,
+          [ws, today, OPEN_STAGES as unknown as string[]]
+        ),
+        callQueue(ws),
+      ]);
+      const split = <T extends { next_date: string }>(rows: T[]) => ({
+        overdue: rows.filter((r) => r.next_date < today),
+        due_today: rows.filter((r) => r.next_date === today),
+      });
+      return {
+        today,
+        leads: split(leads),
+        deals: split(deals),
+        call_queue: queue.slice(0, size).map((l) => ({
+          id: l.id,
+          company: l.company,
+          status: l.status,
+          fit_score: l.fit_score,
+          phone: l.contact_phone || l.phone,
+          contact: l.contact_name,
+          next_step: l.next_step,
+          next_date: l.next_date,
+          last_contacted: l.last_contacted,
+          brief: l.brief,
+        })),
+      };
+    },
+  },
+  {
+    name: "fetch_website",
+    title: "Read a website",
+    description:
+      "Reads one public web page and returns its title, description, emails, phone numbers, social links, links to contact or about pages, and the page text. Use it to research a company before you add or update a lead. Only public sites work.",
+    inputSchema: obj({ url: str("Page address, for example luzondental.com or https://example.com/contact.") }, ["url"]),
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    async run(_ws, a) {
+      try {
+        return await fetchSite(String(a.url ?? ""));
+      } catch (e) {
+        if (e instanceof FetchError) throw new ToolError(e.message);
+        throw e;
+      }
     },
   },
 ];
@@ -493,4 +823,7 @@ Only use public business information. Never add a company that is marked Do not 
 }
 
 export const INSTRUCTIONS =
-  "Sales Tracker MCP. Call get_workspace first to learn what this company sells and its ICPs. Use search_places and check_duplicates to find new companies, add_leads to add them with contacts, update_lead and save_contacts to enrich them. The find_leads prompt gives a full workflow.";
+  "Sales Tracker MCP. Call get_workspace first to learn what this company sells, its ICPs, the pipeline, and how many Google searches are left today. " +
+  "Find leads: search_places, fetch_website and check_duplicates, then add_leads with contacts; update_lead and save_contacts enrich them. " +
+  "Pipeline: list_deals, get_deal, add_deal, update_deal and convert_lead. Plan the day with get_due_today. " +
+  "The find_leads prompt gives a full workflow. Read-only keys see only the tools that do not change data. Every change is logged with your key name.";

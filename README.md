@@ -33,7 +33,17 @@ claude mcp add --transport http sales-tracker https://YOUR-APP.vercel.app/api/mc
   --header "Authorization: Bearer st_..."
 ```
 
-Tools: `get_workspace`, `list_icps`, `search_places`, `check_duplicates`, `list_leads`, `get_lead`, `add_leads` (with nested contacts), `update_lead`, `save_contacts`, `list_contacts`, `add_note`. The `find_leads` prompt gives an agent a full workflow for one ICP.
+Tools:
+
+- Research: `get_workspace` (company, ICPs, pipeline, Google searches left today), `list_icps`, `search_places`, `fetch_website`, `check_duplicates`.
+- Leads and contacts: `list_leads`, `get_lead`, `add_leads` (with nested contacts), `update_lead`, `save_contacts`, `list_contacts`, `add_note`.
+- Pipeline: `list_deals`, `get_deal`, `add_deal`, `update_deal`, `convert_lead`, `get_due_today`.
+
+The `find_leads` prompt gives an agent a full workflow for one ICP.
+
+Keys are "Read and write" or "Read only". A read-only key does not see the tools that change data, and `POST`/`PATCH /api/leads` refuse it with 403. Every change an agent makes is logged with its key name and shows under "Agent activity" on the Profile page.
+
+`fetch_website` reads public pages only. It refuses private, internal and reserved addresses (also after DNS lookup and after each redirect), ports other than 80 and 443, and non-HTML files.
 
 ## Leads API (for research agents)
 

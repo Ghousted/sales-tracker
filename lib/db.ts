@@ -200,6 +200,22 @@ CREATE TABLE IF NOT EXISTS api_keys (
   last_used_at TIMESTAMPTZ,
   revoked_at TIMESTAMPTZ
 );
+-- 'write' keys can change data. 'read' keys can only look.
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'write';
+
+-- What each agent changed, so people can see and check its work.
+CREATE TABLE IF NOT EXISTS agent_activity (
+  id SERIAL PRIMARY KEY,
+  workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  api_key_id INTEGER REFERENCES api_keys(id) ON DELETE SET NULL,
+  agent_name TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT,
+  entity_id INTEGER,
+  summary TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS agent_activity_ws_idx ON agent_activity (workspace_id, created_at DESC);
 `;
 
 /** Adds the starter scripts to a workspace. */
@@ -217,7 +233,7 @@ export async function seedScripts(
 }
 
 /** Bump this whenever SCHEMA or the seed data changes, so existing databases migrate once. */
-const SCHEMA_VERSION = "5";
+const SCHEMA_VERSION = "6";
 
 async function migrate(): Promise<void> {
   // Fast path: one small query on cold start when the database is already up to date.

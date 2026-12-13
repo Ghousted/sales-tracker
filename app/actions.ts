@@ -279,7 +279,7 @@ export async function makeApiKey(formData: FormData): Promise<{ ok: true; key: s
   const name = str(formData, "name")?.slice(0, 80) ?? "Agent";
   if (!workspaces.some((w) => w.id === ws)) return { ok: false, error: "Workspace not found." };
   try {
-    const key = await createApiKey(ws, user.id, name);
+    const key = await createApiKey(ws, user.id, name, str(formData, "scope") === "read" ? "read" : "write");
     revalidatePath("/profile");
     return { ok: true, key };
   } catch (e) {
