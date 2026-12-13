@@ -25,6 +25,8 @@ type Tool = {
   annotations?: Json;
   /** Changes data. Read-only keys cannot see or call these tools. */
   write?: boolean;
+  /** False hides the tool from the tool list, for example when its service is not set up. */
+  available?: () => boolean;
   run: (ws: number, args: Json, agent: Agent) => Promise<unknown>;
 };
 
@@ -976,6 +978,7 @@ export const TOOLS: Tool[] = [
       ["company"]
     ),
     annotations: { readOnlyHint: true, openWorldHint: true },
+    available: () => Boolean(process.env.SEARXNG_URL?.trim()),
     async run(ws, a) {
       const company = String(a.company ?? "").trim();
       if (!company) throw new ToolError("Give a company name.");
@@ -1182,7 +1185,7 @@ Work like this:
 2. Skip results that already have existing_lead_id. Use check_duplicates for candidates from other sources.
 3. Drop companies that match "not_a_fit_when". If the ICP has min_branches, call count_branches for each candidate brand before you add it, and drop brands below min_branches. If maybe_more is true, the count is a minimum.
 4. For each good candidate, use research_company on its website to find facts: what they do, main phone, emails, city, and buying signals. Use place_details only when you need a phone or website that the search did not give.
-5. Find 1 to 3 real people to reach (see roles_to_reach). Look at the team page first. Then use find_people with icp_id ${icp.id} (it uses 1 web search). Keep only people whose headline shows they still work there.
+5. Find 1 to 3 real people to reach (see roles_to_reach). Look at the team page first. Then search the web for their LinkedIn profiles: use your own web search with a query like site:linkedin.com/in "<company>" ("<role>" OR "<role>"), or find_people if you have it. Keep only people whose headline (current job) names the company.
 5b. Call find_emails with the website and those names. Save each email with its email_status (found, pattern or guess). Never type an email that find_emails or the site did not give.
 6. Add them with add_leads in batches. Set icp_id to ${icp.id}, a fit_score from 0 to 100, "signals" with the facts that make them a fit, a short "brief" with a suggested opening line, source_url, and the contacts.
 7. Report what you added and what you skipped, with reasons.
@@ -1204,13 +1207,13 @@ export const INSTRUCTIONS = [
   "4. Drop companies that match not_a_fit_when.",
   "5. Branches: if the ICP has min_branches, call count_branches for each candidate brand before you add it. Drop brands below min_branches. If maybe_more is true, the count is a minimum.",
   "6. Research each remaining candidate with research_company on its website. Use place_details only when a phone or website is missing.",
-  "6b. Find 1 to 3 real people in the ICP roles_to_reach: read the team page, then use find_people. Keep only people whose headline shows they still work there. Then call find_emails with the website and their names.",
+  "6b. Find 1 to 3 real people in the ICP roles_to_reach. Read the team page first. Then search the web with your own web search: site:linkedin.com/in \"<company>\" (\"<role>\" OR \"<role>\"). The result titles show name, headline and LinkedIn URL; you do not need to open LinkedIn. If you have no web search, use find_people when it is in your tools. Keep only people whose headline (current job) names the company. Then call find_emails with the website and their names.",
   "7. Run check_duplicates for candidates from other sources, then add_leads with icp_id, fit_score, signals, brief, source_url and contacts.",
   "8. Report what you added, what you skipped and why, and how many Google requests are left.",
   "",
   "Google budget: search_places and place_details use 1 request each, count_branches uses 1 to 3. All share one daily limit. Check left_today before you start. Keep about 5 requests for the user. If the limit is near, research the candidates you already have with research_company (free) instead of new searches.",
   "",
-  "Web budget: find_people uses 1 web search from a separate daily limit (web_searches in get_workspace). find_emails and research_company are free.",
+  "Free tools: find_emails and research_company use no daily limit. find_people (only when the server has it) uses 1 web search from a separate daily limit.",
   "",
   "Data rules: use only public business information. Never invent an email. Use only emails from the site or from find_emails, and save each one with its email_status (found, pattern or guess). Save the LinkedIn URL of each person. Never add a company marked Do not contact. Put facts in signals, and opinions in brief.",
   "",

@@ -20,7 +20,7 @@ const fail = (id: Rpc["id"], code: number, message: string) => ({ jsonrpc: "2.0"
 
 async function handle(agent: Agent, msg: Rpc) {
   const ws = agent.ws;
-  const visible = TOOLS.filter((t) => !t.write || agent.scope === "write");
+  const visible = TOOLS.filter((t) => (!t.write || agent.scope === "write") && (t.available?.() ?? true));
   const id = msg.id;
   const isNotification = id === undefined;
   // A response from the client to a server request. This server sends none, so ignore it.
