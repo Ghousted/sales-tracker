@@ -103,6 +103,53 @@ export async function updateLead(id: number, l: LeadInput): Promise<void> {
   await sql(`UPDATE leads SET ${sets} WHERE id=$${COLS.length + 1}`, [...values(l), id]);
 }
 
+/** Fields an agent may change on an existing lead. Status is handled separately. */
+const PATCHABLE = [
+  "website",
+  "phone",
+  "city",
+  "branches",
+  "tier",
+  "source",
+  "fit_score",
+  "signals",
+  "brief",
+  "source_url",
+  "next_step",
+  "next_date",
+] as const;
+
+/**
+ * Normalizes a partial update. Only keys present in the input are returned.
+ * A key sent as null or "" clears that field.
+ */
+export function normalizePatch(input: Record<string, unknown>): Partial<LeadInput> {
+  const out: Partial<LeadInput> = {};
+  const full = normalizeLead({ company: "x", ...input }) as LeadInput;
+  for (const k of PATCHABLE) {
+    if (!Object.prototype.hasOwnProperty.call(input, k)) continue;
+    const raw = input[k];
+    const clearing = raw === null || (typeof raw === "string" && raw.trim() === "");
+    const value = full[k] ?? null;
+    // An invalid value (unknown tier, bad date, non-number) is ignored rather than wiping the field.
+    if (value === null && !clearing) continue;
+    (out as Record<string, unknown>)[k] = value;
+  }
+  if (Object.prototype.hasOwnProperty.call(input, "status")) {
+    const s = clean(input.status);
+    if (s && LEAD_STATUSES.includes(s as (typeof LEAD_STATUSES)[number]) && s !== "Converted") out.status = s;
+  }
+  return out;
+}
+
+export async function patchLead(id: number, patch: Partial<LeadInput>): Promise<string[]> {
+  const keys = Object.keys(patch) as (keyof LeadInput)[];
+  if (keys.length === 0) return [];
+  const sets = keys.map((k, i) => `${k}=$${i + 1}`).join(", ");
+  await sql(`UPDATE leads SET ${sets} WHERE id=$${keys.length + 1}`, [...keys.map((k) => patch[k] ?? null), id]);
+  return keys;
+}
+
 /** Lowercased domain of a website, for duplicate checks. */
 export function domainOf(url: string | null | undefined): string | null {
   if (!url) return null;

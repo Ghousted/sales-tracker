@@ -1,29 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { sql } from "@/lib/db";
+import { authorize } from "@/lib/apiAuth";
 import { findDuplicate, insertLead, normalizeLead } from "@/lib/leads";
-import { safeEqual } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_BATCH = 100;
 
-function authorize(req: NextRequest): NextResponse | null {
-  const configured = process.env.LEADS_API_TOKEN;
-  if (!configured || configured.length < 20) {
-    return NextResponse.json({ error: "API is disabled. Set LEADS_API_TOKEN (20+ characters)." }, { status: 503 });
-  }
-  const header = req.headers.get("authorization") ?? "";
-  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-  if (!token || !safeEqual(token, configured)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  return null;
-}
-
 /**
  * GET /api/leads
- * Lists existing leads (minimal fields) so an agent can avoid duplicates and skip "Do not contact".
+ * Lists existing leads so an agent can avoid duplicates, skip "Do not contact", and find leads to enrich
+ * (for example, leads with no phone).
  * Optional: ?status=Do%20not%20contact
  */
 export async function GET(req: NextRequest) {
@@ -31,7 +19,8 @@ export async function GET(req: NextRequest) {
   if (denied) return denied;
   const status = req.nextUrl.searchParams.get("status");
   const rows = await sql(
-    `SELECT id, company, website, phone, status, source, created_at::text AS created_at
+    `SELECT id, company, website, phone, city, branches, tier, fit_score, status, source,
+            next_step, next_date, created_at::text AS created_at
      FROM leads ${status ? "WHERE status = $1" : ""} ORDER BY id DESC LIMIT 5000`,
     status ? [status] : []
   );
