@@ -6,7 +6,7 @@ import ConfirmButton from "@/components/ConfirmButton";
 import { ContactForm, DealForm, LeadForm } from "@/components/Forms";
 import Notes from "@/components/Notes";
 import SubmitButton from "@/components/SubmitButton";
-import { StageBadge, StatusBadge } from "@/components/Badges";
+import { EmailStatusTag, StageBadge, StatusBadge } from "@/components/Badges";
 import { dealsForContact, getContact, getDeal, getLead, leadsForContact, listContacts, listIcps } from "@/lib/data";
 import { formatDate, formatDateTime, formatPeso, timeAgo } from "@/lib/format";
 import { PersonChip, Tile } from "@/components/Avatar";
@@ -280,6 +280,12 @@ export async function ContactView({ id, error }: { id: string; error?: string })
             {(contact.role || contact.company) && (
               <div className="record-meta">
                 <span>{[contact.role, contact.company].filter(Boolean).join(", ")}</span>
+              </div>
+            )}
+            {contact.email && (
+              <div className="record-meta">
+                <span>{contact.email}</span>
+                <EmailStatusTag status={contact.email_status} />
               </div>
             )}
           </div>

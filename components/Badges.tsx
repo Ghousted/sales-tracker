@@ -20,3 +20,17 @@ export function DueDate({ date, today }: { date: string | null; today: string })
     </span>
   );
 }
+
+/** Marks an email that an agent built from a pattern or guessed. Emails found on the site, or typed by a person, show nothing. */
+export function EmailStatusTag({ status }: { status: string | null }) {
+  if (status !== "pattern" && status !== "guess") return null;
+  const title =
+    status === "pattern"
+      ? "Built from the email pattern on the company's site. Not verified."
+      : "A common email pattern with no evidence. Not verified.";
+  return (
+    <span className="badge amber email-tag" title={title}>
+      {status === "pattern" ? "Likely" : "Guess"}
+    </span>
+  );
+}

@@ -1,5 +1,6 @@
 import { sql } from "@/lib/db";
 import { CHANNELS } from "@/lib/constants";
+import { EMAIL_STATUSES } from "@/lib/emailFinder";
 
 export type ContactInput = {
   name: string;
@@ -9,6 +10,8 @@ export type ContactInput = {
   phone: string | null;
   channel: string | null;
   linkedin: string | null;
+  /** found, pattern or guess when an agent filled the email. Null when a person typed it. */
+  email_status: string | null;
 };
 
 function clean(v: unknown, max = 300): string | null {
@@ -31,6 +34,7 @@ export function normalizeContact(input: Record<string, unknown>): ContactInput |
     phone: clean(input.phone, 60),
     channel: channel && (CHANNELS as readonly string[]).includes(channel) ? channel : null,
     linkedin: clean(input.linkedin, 500),
+    email_status: email && EMAIL_STATUSES.includes(input.email_status as never) ? String(input.email_status) : null,
   };
 }
 
@@ -38,15 +42,18 @@ const COLS = ["name", "role", "company", "email", "phone", "channel", "linkedin"
 
 export async function insertContact(ws: number, c: ContactInput): Promise<number> {
   const rows = await sql<{ id: number }>(
-    `INSERT INTO contacts (workspace_id, ${COLS.join(",")}) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-    [ws, ...COLS.map((k) => c[k])]
+    `INSERT INTO contacts (workspace_id, ${COLS.join(",")}, email_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+    [ws, ...COLS.map((k) => c[k]), c.email_status]
   );
   return rows[0].id;
 }
 
 export async function updateContact(ws: number, id: number, c: ContactInput): Promise<void> {
   const sets = COLS.map((k, i) => `${k}=$${i + 1}`).join(", ");
-  await sql(`UPDATE contacts SET ${sets} WHERE id=$${COLS.length + 1} AND workspace_id=$${COLS.length + 2}`, [
+  // A person who edits the form keeps the email status when the email stays the same.
+  // A changed email was typed by a person, so it has no agent status.
+  const status = `email_status = CASE WHEN email IS NOT DISTINCT FROM $4 THEN email_status ELSE NULL END`;
+  await sql(`UPDATE contacts SET ${status}, ${sets} WHERE id=$${COLS.length + 1} AND workspace_id=$${COLS.length + 2}`, [
     ...COLS.map((k) => c[k]),
     id,
     ws,

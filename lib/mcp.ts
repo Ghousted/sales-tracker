@@ -9,6 +9,8 @@ import { todayManila } from "@/lib/format";
 import { findDuplicate, insertLead, insertNote, normalizeLead, normalizePatch, patchLead } from "@/lib/leads";
 import { findContactDuplicate, insertContact, normalizeContact } from "@/lib/contacts";
 import { placeDetails, placesUsage, searchPlaces } from "@/lib/places";
+import { crawlCompany, EMAIL_STATUSES, findEmails } from "@/lib/emailFinder";
+import { findPeople, WebSearchError, webSearchUsage } from "@/lib/webSearch";
 
 type Json = Record<string, unknown>;
 type Schema = Json;
@@ -45,6 +47,10 @@ const CONTACT_PROPS = {
   phone: str("Direct phone or mobile."),
   channel: str("Best way to reach them.", { enum: [...CHANNELS] }),
   linkedin: str("LinkedIn profile URL."),
+  email_status: str(
+    "How sure the email is, from find_emails: found (on the company's site), pattern (built from the site's pattern) or guess. Leave empty when a person gave you the email.",
+    { enum: [...EMAIL_STATUSES] }
+  ),
 };
 
 const LEAD_PROPS = {
@@ -100,9 +106,10 @@ async function saveContact(ws: number, raw: Json): Promise<{ id: number; name: s
     // Fill in fields the existing contact does not have yet. Never overwrite what is there.
     await sql(
       `UPDATE contacts SET role = COALESCE(role, $3), email = COALESCE(email, $4), phone = COALESCE(phone, $5),
-         channel = COALESCE(channel, $6), linkedin = COALESCE(linkedin, $7), company = COALESCE(company, $8)
+         channel = COALESCE(channel, $6), linkedin = COALESCE(linkedin, $7), company = COALESCE(company, $8),
+         email_status = CASE WHEN email IS NULL THEN $9 ELSE email_status END
        WHERE id = $1 AND workspace_id = $2`,
-      [dup, ws, c.role, c.email, c.phone, c.channel, c.linkedin, c.company]
+      [dup, ws, c.role, c.email, c.phone, c.channel, c.linkedin, c.company, c.email_status]
     );
     return { id: dup, name: c.name, existing: true };
   }
@@ -220,7 +227,7 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({}),
     annotations: { readOnlyHint: true },
     async run(ws, _a, agent) {
-      const [w, icps, counts, deals, google] = await Promise.all([
+      const [w, icps, counts, deals, google, web] = await Promise.all([
         sql<{ name: string; description: string | null; website: string | null }>(
           `SELECT name, description, website FROM workspaces WHERE id = $1`,
           [ws]
@@ -235,6 +242,7 @@ export const TOOLS: Tool[] = [
           [ws]
         ),
         placesUsage(),
+        webSearchUsage(),
       ]);
       return {
         company: w[0]?.name,
@@ -244,6 +252,7 @@ export const TOOLS: Tool[] = [
         leads_by_status: Object.fromEntries(counts.map((c) => [c.status, c.n])),
         deals_by_stage: Object.fromEntries(deals.map((d) => [d.stage, { count: d.n, value: d.value }])),
         google_searches: google,
+        web_searches: web,
         you: { agent: agent.name, access: agent.scope === "write" ? "read and write" : "read only" },
         today: todayManila(),
         allowed_values: {
@@ -896,31 +905,15 @@ export const TOOLS: Tool[] = [
     annotations: { readOnlyHint: true, openWorldHint: true },
     async run(ws, a) {
       const max = Math.min(5, Math.max(1, Number(a.max_pages) || 4));
-      let home;
+      let crawl;
       try {
-        home = await fetchSite(String(a.website ?? ""));
+        crawl = await crawlCompany(String(a.website ?? ""), max);
       } catch (e) {
         if (e instanceof FetchError) throw new ToolError(e.message);
         throw e;
       }
-      const rank = (u: { text: string; url: string }) => {
-        const t = `${u.url} ${u.text}`.toLowerCase();
-        if (/contact/.test(t)) return 0;
-        if (/about/.test(t)) return 1;
-        if (/team|leadership|management/.test(t)) return 2;
-        if (/branch|location|store|clinic/.test(t)) return 3;
-        return 4;
-      };
-      const next = [...home.useful_links].sort((x, y) => rank(x) - rank(y)).slice(0, max - 1);
-      const pages = [home];
-      const failed: { url: string; error: string }[] = [];
-      for (const link of next) {
-        try {
-          pages.push(await fetchSite(link.url));
-        } catch (e) {
-          failed.push({ url: link.url, error: e instanceof FetchError ? e.message : "Could not read the page." });
-        }
-      }
+      const { pages, failed } = crawl;
+      const home = pages[0];
       const merge = (k: "emails" | "phones" | "social") => [...new Set(pages.flatMap((p) => p[k]))].slice(0, 30);
       const dup = await findDuplicate(ws, { company: home.title ?? "", website: home.url });
       return {
@@ -934,6 +927,77 @@ export const TOOLS: Tool[] = [
         pages: pages.map((p) => ({ url: p.url, title: p.title, text: p.text.slice(0, p === home ? 4000 : 2500) })),
         failed,
       };
+    },
+  },
+  {
+    name: "find_emails",
+    title: "Find emails for a company",
+    description:
+      "Finds email addresses at a company's domain for free. Reads the company's site (up to 5 pages), lists the addresses on it, learns the email pattern (for example first.last) from them, and builds the likely address for each person you name. Checks that the domain takes mail. It cannot prove a mailbox exists, so each address has a status: found (on the site), pattern (built from the site's pattern) or guess. Save the status with the contact as email_status.",
+    inputSchema: obj(
+      {
+        website: str("Company website or domain."),
+        people: {
+          type: "array",
+          maxItems: 10,
+          description: "People to build emails for, for example from find_people or the team page.",
+          items: obj({ name: str("Full name."), role: str("Job title.") }, ["name"]),
+        },
+        max_pages: int("Pages to read, including the home page, 1 to 5. Default 4.", { minimum: 1, maximum: 5 }),
+      },
+      ["website"]
+    ),
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    async run(_ws, a) {
+      const max = Math.min(5, Math.max(1, Number(a.max_pages) || 4));
+      const people = arr(a.people)
+        .map((p) => ({ name: String(p.name ?? "").trim(), role: p.role ? String(p.role) : null }))
+        .filter((p) => p.name);
+      try {
+        return await findEmails(String(a.website ?? ""), people, max);
+      } catch (e) {
+        if (e instanceof FetchError) throw new ToolError(e.message);
+        throw e;
+      }
+    },
+  },
+  {
+    name: "find_people",
+    title: "Find people at a company",
+    description:
+      "Finds real people at a company in the roles you want, from public LinkedIn profile results in Brave web search. Returns name, headline and LinkedIn URL. It does not open LinkedIn. Results can be out of date: prefer people with mentions_company true, and check the headline before you save them. Uses 1 web search from a daily limit.",
+    inputSchema: obj(
+      {
+        company: str("Company or brand name."),
+        roles: { type: "array", maxItems: 6, items: { type: "string" }, description: "Job titles, for example Owner or Operations manager. Default: the ICP's roles_to_reach, or owner and founder titles." },
+        location: str("City or country, to narrow the results."),
+        icp_id: int("ICP to take roles_to_reach from when roles is empty."),
+      },
+      ["company"]
+    ),
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    async run(ws, a) {
+      const company = String(a.company ?? "").trim();
+      if (!company) throw new ToolError("Give a company name.");
+      let roles = Array.isArray(a.roles) ? a.roles.map((r) => String(r).trim()).filter(Boolean) : [];
+      if (roles.length === 0 && num(a.icp_id)) {
+        const icp = await getIcp(ws, num(a.icp_id)!);
+        roles = (icp?.roles ?? "").split(/[,;\n]|\bor\b/i).map((r) => r.trim()).filter(Boolean);
+      }
+      if (roles.length === 0) roles = ["owner", "founder", "CEO", "president", "general manager"];
+      try {
+        const people = await findPeople(company, roles, a.location ? String(a.location) : null);
+        return {
+          company,
+          roles_searched: roles.slice(0, 6),
+          people,
+          web_searches: await webSearchUsage(),
+          next: "Use find_emails with the company website and these names, then save_contacts with linkedin and email_status.",
+        };
+      } catch (e) {
+        if (e instanceof WebSearchError) throw new ToolError(e.message);
+        throw e;
+      }
     },
   },
   {
@@ -1118,7 +1182,8 @@ Work like this:
 2. Skip results that already have existing_lead_id. Use check_duplicates for candidates from other sources.
 3. Drop companies that match "not_a_fit_when". If the ICP has min_branches, call count_branches for each candidate brand before you add it, and drop brands below min_branches. If maybe_more is true, the count is a minimum.
 4. For each good candidate, use research_company on its website to find facts: what they do, main phone, emails, city, and buying signals. Use place_details only when you need a phone or website that the search did not give.
-5. Find 1 to 3 people to reach (see roles_to_reach) with role, email, phone or LinkedIn when public. Do not guess emails.
+5. Find 1 to 3 real people to reach (see roles_to_reach). Look at the team page first. Then use find_people with icp_id ${icp.id} (it uses 1 web search). Keep only people whose headline shows they still work there.
+5b. Call find_emails with the website and those names. Save each email with its email_status (found, pattern or guess). Never type an email that find_emails or the site did not give.
 6. Add them with add_leads in batches. Set icp_id to ${icp.id}, a fit_score from 0 to 100, "signals" with the facts that make them a fit, a short "brief" with a suggested opening line, source_url, and the contacts.
 7. Report what you added and what you skipped, with reasons.
 
@@ -1139,16 +1204,19 @@ export const INSTRUCTIONS = [
   "4. Drop companies that match not_a_fit_when.",
   "5. Branches: if the ICP has min_branches, call count_branches for each candidate brand before you add it. Drop brands below min_branches. If maybe_more is true, the count is a minimum.",
   "6. Research each remaining candidate with research_company on its website. Use place_details only when a phone or website is missing.",
+  "6b. Find 1 to 3 real people in the ICP roles_to_reach: read the team page, then use find_people. Keep only people whose headline shows they still work there. Then call find_emails with the website and their names.",
   "7. Run check_duplicates for candidates from other sources, then add_leads with icp_id, fit_score, signals, brief, source_url and contacts.",
   "8. Report what you added, what you skipped and why, and how many Google requests are left.",
   "",
   "Google budget: search_places and place_details use 1 request each, count_branches uses 1 to 3. All share one daily limit. Check left_today before you start. Keep about 5 requests for the user. If the limit is near, research the candidates you already have with research_company (free) instead of new searches.",
   "",
-  "Data rules: use only public business information. Never guess an email. Never add a company marked Do not contact. Put facts in signals, and opinions in brief.",
+  "Web budget: find_people uses 1 web search from a separate daily limit (web_searches in get_workspace). find_emails and research_company are free.",
+  "",
+  "Data rules: use only public business information. Never invent an email. Use only emails from the site or from find_emails, and save each one with its email_status (found, pattern or guess). Save the LinkedIn URL of each person. Never add a company marked Do not contact. Put facts in signals, and opinions in brief.",
   "",
   "ICPs: create_icp drafts a new ICP that stays paused until the user turns it on. update_icp changes fields but cannot turn an ICP on or off, and it keeps no history, so change only what the data supports and tell the user what you changed. Use the improve_icp prompt for that review.",
   "",
-  "Other tools: update_lead and save_contacts enrich leads. list_deals, get_deal, add_deal, update_deal and convert_lead run the pipeline. get_due_today plans the day. fetch_website reads one page.",
+  "Other tools: update_lead and save_contacts enrich leads. list_deals, get_deal, add_deal, update_deal and convert_lead run the pipeline. get_due_today plans the day. fetch_website reads one page. find_emails also works on its own to add emails to existing contacts.",
   "",
   "Read-only keys see only the tools that do not change data. Every change is logged with your key name.",
 ].join("\n");

@@ -10,6 +10,7 @@ export type Contact = {
   phone: string | null;
   channel: string | null;
   linkedin: string | null;
+  email_status: string | null;
   created_at: string;
 };
 

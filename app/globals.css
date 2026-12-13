@@ -689,6 +689,7 @@ td a.sub { width: fit-content; }
 .badge.blue { background: var(--blue-soft); color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue-line); }
 .badge.orange, .badge.accent { background: var(--peach); color: var(--sienna); box-shadow: inset 0 0 0 1px var(--peach-line); }
 .badge.amber { background: var(--amber-soft); color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber-line); }
+.email-tag { margin-left: 6px; font-size: 11px; padding-block: 0; vertical-align: 1px; }
 .badge.lost { color: var(--slate); background: var(--mist); box-shadow: none; }
 .tag { font-size: 12.5px; color: var(--ash); }
 .overdue { color: var(--danger); font-weight: 500; }

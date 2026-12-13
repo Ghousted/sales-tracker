@@ -188,6 +188,14 @@ CREATE TABLE IF NOT EXISTS places_usage (
   searches INTEGER NOT NULL DEFAULT 0
 );
 
+-- Brave web searches for each day (people search), so the app stays inside the free credit.
+CREATE TABLE IF NOT EXISTS web_search_usage (
+  day DATE PRIMARY KEY,
+  searches INTEGER NOT NULL DEFAULT 0
+);
+-- How sure an agent is about a contact's email: found on the site, built from the site's pattern, or a guess.
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS email_status TEXT;
+
 -- API keys for agents. Only a SHA-256 hash of each key is stored.
 CREATE TABLE IF NOT EXISTS api_keys (
   id SERIAL PRIMARY KEY,
@@ -233,7 +241,7 @@ export async function seedScripts(
 }
 
 /** Bump this whenever SCHEMA or the seed data changes, so existing databases migrate once. */
-const SCHEMA_VERSION = "6";
+const SCHEMA_VERSION = "7";
 
 async function migrate(): Promise<void> {
   // Fast path: one small query on cold start when the database is already up to date.

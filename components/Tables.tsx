@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { DueDate, StageBadge, StatusBadge } from "@/components/Badges";
+import { DueDate, EmailStatusTag, StageBadge, StatusBadge } from "@/components/Badges";
 import Avatar, { PersonChip } from "@/components/Avatar";
 import { DownloadIcon, SearchIcon, SortIcon, TableIcon } from "@/components/Icons";
 import { DEAL_STAGES, LEAD_STATUSES, TIERS } from "@/lib/constants";
@@ -444,7 +444,16 @@ export function ContactsTable({ contacts }: { contacts: Contact[] }) {
                     </span>
                   </td>
                   <td>{c.company}</td>
-                  <td>{c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : <span className="dim">None</span>}</td>
+                  <td>
+                    {c.email ? (
+                      <>
+                        <a href={`mailto:${c.email}`}>{c.email}</a>
+                        <EmailStatusTag status={c.email_status} />
+                      </>
+                    ) : (
+                      <span className="dim">None</span>
+                    )}
+                  </td>
                   <td>{c.phone ? <a href={`tel:${c.phone}`}>{c.phone}</a> : <span className="dim">None</span>}</td>
                   <td className="muted">{c.channel}</td>
                 </tr>
