@@ -1,0 +1,22 @@
+# SearXNG (github.com/searxng/searxng) for the find_people tool, behind a gate that needs a token.
+# Start: cd searxng && docker compose up -d
+# The gate listens on localhost:8890. A Cloudflare Tunnel points at it.
+services:
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+    environment:
+      - SEARXNG_SECRET=${SEARXNG_SECRET:?Set SEARXNG_SECRET in searxng/.env}
+  gate:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8890:8080"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    environment:
+      - SEARXNG_TOKEN=${SEARXNG_TOKEN:?Set SEARXNG_TOKEN in searxng/.env}
+    depends_on:
+      - searxng

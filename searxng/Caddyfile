@@ -1,0 +1,15 @@
+# Only requests with "Authorization: Bearer <SEARXNG_TOKEN>" reach SearXNG, and only its JSON search.
+:8080 {
+	@allowed {
+		header Authorization "Bearer {$SEARXNG_TOKEN}"
+		path /search
+		query format=json
+	}
+	handle @allowed {
+		reverse_proxy searxng:8080 {
+			header_up X-Real-IP 127.0.0.1
+			header_up -Authorization
+		}
+	}
+	respond 401
+}

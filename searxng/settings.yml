@@ -1,0 +1,11 @@
+# SearXNG settings for the Sales Tracker. The defaults stay on; this turns on the JSON API.
+use_default_settings: true
+server:
+  limiter: false
+  image_proxy: false
+  public_instance: false
+search:
+  safe_search: 0
+  formats:
+    - html
+    - json

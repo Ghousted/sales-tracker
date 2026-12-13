@@ -97,3 +97,12 @@ npm run dev
 
 - Keep the repository private.
 - Do not store patient or staff medical records here. This tracker is for sales information only.
+
+### People search with SearXNG
+
+`searxng/` runs [SearXNG](https://github.com/searxng/searxng) in Docker behind a small Caddy gate. The gate passes only JSON searches that carry `Authorization: Bearer <SEARXNG_TOKEN>`.
+
+1. Copy `searxng/.env.example` to `searxng/.env` and fill both values with `openssl rand -hex 32`.
+2. Run `docker compose up -d` in `searxng/`. The gate listens on `127.0.0.1:8890`.
+3. Point a Cloudflare named tunnel at `http://localhost:8890`.
+4. In Vercel, set `SEARXNG_URL` to the tunnel URL and `SEARXNG_AUTH` to `Bearer <SEARXNG_TOKEN>`.
