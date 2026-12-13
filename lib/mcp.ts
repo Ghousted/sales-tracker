@@ -1114,9 +1114,9 @@ ${JSON.stringify(icpView(icp), null, 2)}
 
 Work like this:
 0. Call icp_insights for ICP ${icp.id} first. Aim at the cities, sizes and sources that converted, and avoid patterns from Not a fit leads.
-1. Search for candidates with search_places, using the ICP search terms and locations. Use web search too if you have it. Check google_searches in get_workspace: Google requests are limited each day, so do not waste them.
+1. Search for candidates with search_places, using the ICP search terms and locations. Use web search too if you have it. Check google_searches.left_today in get_workspace: Google requests are limited each day. Keep about 5 for the user, and research the candidates you have with research_company (free) when the limit is near.
 2. Skip results that already have existing_lead_id. Use check_duplicates for candidates from other sources.
-3. Drop companies that match "not_a_fit_when". If the ICP has min_branches, use count_branches on the brand name to check.
+3. Drop companies that match "not_a_fit_when". If the ICP has min_branches, call count_branches for each candidate brand before you add it, and drop brands below min_branches. If maybe_more is true, the count is a minimum.
 4. For each good candidate, use research_company on its website to find facts: what they do, main phone, emails, city, and buying signals. Use place_details only when you need a phone or website that the search did not give.
 5. Find 1 to 3 people to reach (see roles_to_reach) with role, email, phone or LinkedIn when public. Do not guess emails.
 6. Add them with add_leads in batches. Set icp_id to ${icp.id}, a fit_score from 0 to 100, "signals" with the facts that make them a fit, a short "brief" with a suggested opening line, source_url, and the contacts.
@@ -1129,9 +1129,26 @@ Only use public business information. Never add a company that is marked Do not 
   };
 }
 
-export const INSTRUCTIONS =
-  "Sales Tracker MCP. Call get_workspace first to learn what this company sells, its ICPs, the pipeline, and how many Google requests are left today. " +
-  "Aim with icp_insights. Find leads with search_places, count_branches and place_details (Google, limited each day), research them with research_company or fetch_website, check check_duplicates, then add_leads with contacts. " +
-  "update_lead and save_contacts enrich leads. create_icp and update_icp draft or improve ICPs (new ICPs start paused). " +
-  "Pipeline: list_deals, get_deal, add_deal, update_deal and convert_lead. Plan the day with get_due_today. " +
-  "Prompts: find_leads and improve_icp. Read-only keys see only the tools that do not change data. Every change is logged with your key name.";
+export const INSTRUCTIONS = [
+  "Sales Tracker MCP: the CRM and lead finder for one company. Start every session with get_workspace. It shows what the company sells, its active ICPs, the pipeline, and google_searches.left_today.",
+  "",
+  "When the user asks you to find leads (even without the find_leads prompt), follow this order:",
+  "1. Pick the ICP. If there are several active ICPs and the user did not name one, ask which one, or use the first.",
+  "2. Call icp_insights for that ICP. Aim at the cities, sizes and sources that converted. Avoid the patterns of Not a fit leads.",
+  "3. Search with search_places, using the ICP search_terms and locations. Skip results that have existing_lead_id.",
+  "4. Drop companies that match not_a_fit_when.",
+  "5. Branches: if the ICP has min_branches, call count_branches for each candidate brand before you add it. Drop brands below min_branches. If maybe_more is true, the count is a minimum.",
+  "6. Research each remaining candidate with research_company on its website. Use place_details only when a phone or website is missing.",
+  "7. Run check_duplicates for candidates from other sources, then add_leads with icp_id, fit_score, signals, brief, source_url and contacts.",
+  "8. Report what you added, what you skipped and why, and how many Google requests are left.",
+  "",
+  "Google budget: search_places and place_details use 1 request each, count_branches uses 1 to 3. All share one daily limit. Check left_today before you start. Keep about 5 requests for the user. If the limit is near, research the candidates you already have with research_company (free) instead of new searches.",
+  "",
+  "Data rules: use only public business information. Never guess an email. Never add a company marked Do not contact. Put facts in signals, and opinions in brief.",
+  "",
+  "ICPs: create_icp drafts a new ICP that stays paused until the user turns it on. update_icp changes fields but cannot turn an ICP on or off, and it keeps no history, so change only what the data supports and tell the user what you changed. Use the improve_icp prompt for that review.",
+  "",
+  "Other tools: update_lead and save_contacts enrich leads. list_deals, get_deal, add_deal, update_deal and convert_lead run the pipeline. get_due_today plans the day. fetch_website reads one page.",
+  "",
+  "Read-only keys see only the tools that do not change data. Every change is logged with your key name.",
+].join("\n");
