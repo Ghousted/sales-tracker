@@ -38,7 +38,9 @@ export default function Shortcuts() {
       }
       if (e.key === "n") {
         e.preventDefault();
-        router.push(newHrefFor(pathname).href);
+        const own = document.querySelector<HTMLElement>("[data-new]");
+        if (own) own.click();
+        else router.push(newHrefFor(pathname).href);
       } else if (e.key === "/") {
         const search = document.querySelector<HTMLInputElement>("[data-search]");
         if (search) {

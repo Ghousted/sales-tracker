@@ -8,9 +8,28 @@ import Notes from "@/components/Notes";
 import SubmitButton from "@/components/SubmitButton";
 import { StageBadge, StatusBadge } from "@/components/Badges";
 import { dealsForContact, getContact, getDeal, getLead, leadsForContact, listContacts, listIcps } from "@/lib/data";
-import { formatDate, formatDateTime, formatPeso } from "@/lib/format";
+import { formatDate, formatDateTime, formatPeso, timeAgo } from "@/lib/format";
+import { PersonChip, Tile } from "@/components/Avatar";
 import { siteUrl } from "@/lib/links";
 import { LogCallButton } from "@/components/ActionDialog";
+
+function Score({ label, value, max, unit }: { label: string; value: number; max: number; unit?: string }) {
+  const pct = Math.max(0, Math.min(100, (value / max) * 100));
+  return (
+    <div className="score">
+      <span className={`score-bar${pct < 40 ? " low" : ""}`} aria-hidden="true">
+        <span style={{ height: `${pct}%` }} />
+      </span>
+      <div>
+        <div className="label">{label}</div>
+        <div className="value">
+          {value}
+          {unit && <small>{unit}</small>}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function parseId(id: string): number {
   const n = Number(id);
@@ -66,14 +85,17 @@ export async function DealView({ id, error }: { id: string; error?: string }) {
   return (
     <>
       <div className="page-head">
-        <div>
-          <div className="crumb">
-            <Link href="/deals">Deals</Link>
-            <span aria-hidden="true">/</span>
-            <StageBadge stage={deal.stage} />
-            <span className="tabular">{formatPeso(deal.value)}</span>
+        <div className="record-head">
+          <Tile name={deal.company || deal.title} />
+          <div>
+            <h1>{deal.title}</h1>
+            <div className="record-meta">
+              <StageBadge stage={deal.stage} />
+              <span className="badge tabular">{formatPeso(deal.value)}</span>
+              {deal.contact_name && <PersonChip name={deal.contact_name} />}
+              <span>Edited {timeAgo(deal.updated_at)}</span>
+            </div>
           </div>
-          <h1>{deal.title}</h1>
         </div>
         <div className="actions">
           <form action={deleteDeal}>
@@ -114,14 +136,23 @@ export async function LeadView({ id, error }: { id: string; error?: string }) {
   return (
     <>
       <div className="page-head">
-        <div>
-          <div className="crumb">
-            <Link href="/leads">Leads</Link>
-            <span aria-hidden="true">/</span>
-            <StatusBadge status={lead.status} />
+        <div className="record-head">
+          <Tile name={lead.company} />
+          <div>
+            <h1>{lead.company}</h1>
+            <div className="record-meta">
+              <StatusBadge status={lead.status} />
+              {lead.icp_name && <span className="badge orange">{lead.icp_name}</span>}
+              {lead.contact_name && <PersonChip name={lead.contact_name} sub={lead.contact_role} />}
+              <span>Added {timeAgo(lead.created_at)}</span>
+            </div>
           </div>
-          <h1>{lead.company}</h1>
         </div>
+        {lead.fit_score != null && (
+          <div className="scores">
+            <Score label="Fit score" value={lead.fit_score} max={100} unit="/100" />
+          </div>
+        )}
         <div className="actions">
           <form action={deleteLead}>
             <input type="hidden" name="id" value={lead.id} />
@@ -242,17 +273,16 @@ export async function ContactView({ id, error }: { id: string; error?: string })
   return (
     <>
       <div className="page-head">
-        <div>
-          <div className="crumb">
-            <Link href="/contacts">Contacts</Link>
+        <div className="record-head">
+          <Tile name={contact.name} />
+          <div>
+            <h1>{contact.name}</h1>
             {(contact.role || contact.company) && (
-              <>
-                <span aria-hidden="true">/</span>
+              <div className="record-meta">
                 <span>{[contact.role, contact.company].filter(Boolean).join(", ")}</span>
-              </>
+              </div>
             )}
           </div>
-          <h1>{contact.name}</h1>
         </div>
         <div className="actions">
           {contact.email && (

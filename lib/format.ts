@@ -34,3 +34,18 @@ export function formatDateTime(ts: string): string {
     timeStyle: "short",
   }).format(d);
 }
+
+/** A short relative time, for example "Edited 7 hrs ago". */
+export function timeAgo(ts: string | null | undefined, now: number = Date.now()): string {
+  if (!ts) return "";
+  const t = new Date(ts).getTime();
+  if (Number.isNaN(t)) return "";
+  const m = Math.max(0, Math.round((now - t) / 60000));
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} ${h === 1 ? "hr" : "hrs"} ago`;
+  const d = Math.round(h / 24);
+  if (d < 30) return `${d} ${d === 1 ? "day" : "days"} ago`;
+  return formatDate(ts);
+}

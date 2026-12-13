@@ -13,9 +13,10 @@ export default async function LoginPage({
   return (
     <main className="login-wrap">
       <form action={login} className="login-card">
-        <h1>
-          Sales <em>Tracker</em>
-        </h1>
+        <span className="brand-mark" aria-hidden="true">
+          S
+        </span>
+        <h1>Sales Tracker</h1>
         <p>Sign in with an approved email.</p>
         {error === "1" && (
           <div className="alert" role="alert">

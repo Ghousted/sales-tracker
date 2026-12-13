@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { DueDate, StageBadge, StatusBadge } from "@/components/Badges";
-import { SearchIcon, SortIcon } from "@/components/Icons";
+import Avatar, { PersonChip } from "@/components/Avatar";
+import { DownloadIcon, SearchIcon, SortIcon, TableIcon } from "@/components/Icons";
 import { DEAL_STAGES, LEAD_STATUSES, TIERS } from "@/lib/constants";
 import type { Contact, Deal, Lead } from "@/lib/data";
 import { formatDate, formatPeso } from "@/lib/format";
@@ -17,6 +18,61 @@ function matches(q: string, ...fields: (string | number | null | undefined)[]) {
 }
 
 /* ---------- shared bits ---------- */
+
+const SOURCE_TONE: Record<string, string> = {
+  Referral: "green",
+  Partner: "green",
+  "Warm outreach": "blue",
+  "Targeted outreach": "blue",
+  "Lead magnet": "orange",
+  "Content / inbound": "orange",
+  "Agent research": "amber",
+  Event: "amber",
+};
+
+function SourcePill({ source }: { source: string | null }) {
+  if (!source) return <span className="dim">None</span>;
+  return <span className={`badge ${SOURCE_TONE[source] ?? ""}`}>{source}</span>;
+}
+
+function ViewName({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="view-name">
+      <TableIcon size={16} />
+      {children}
+    </span>
+  );
+}
+
+type Cell = string | number | null | undefined;
+
+/** Saves the rows on screen as a CSV file. */
+function ExportButton({ name, head, rows }: { name: string; head: string[]; rows: Cell[][] }) {
+  function save() {
+    const esc = (v: Cell) => {
+      let t = v == null ? "" : String(v);
+      if (typeof v === "string" && /^([=@\t\r]|[+-](?![\d\s(]))/.test(t)) t = "'" + t;
+      return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+    };
+    const csv = [head, ...rows].map((r) => r.map(esc).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${name}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return (
+    <button type="button" className="btn small" onClick={save} disabled={rows.length === 0}>
+      <DownloadIcon size={15} />
+      Export
+    </button>
+  );
+}
+
+function ContactCell({ name }: { name: string | null }) {
+  return name ? <PersonChip name={name} /> : <span className="dim">None</span>;
+}
 
 function Search({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
   return (
@@ -153,6 +209,7 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
   return (
     <>
       <div className="toolbar">
+        <ViewName>All deals</ViewName>
         <Search value={q} onChange={setQ} label="Search deals" />
         <Filter value={stage} onChange={setStage} all="All stages" options={DEAL_STAGES} />
         <Filter value={tier} onChange={setTier} all="All tiers" options={TIERS} />
@@ -164,6 +221,11 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
         <span className="count" aria-live="polite">
           {filtered.length} {filtered.length === 1 ? "deal" : "deals"}, {formatPeso(total)}
         </span>
+        <ExportButton
+          name="deals"
+          head={["Deal", "Company", "Stage", "Value", "Next step", "Due", "Contact", "Source", "Tier"]}
+          rows={sorted.map((d) => [d.title, d.company, d.stage, d.value, d.next_step, d.next_date, d.contact_name, d.source, d.tier])}
+        />
       </div>
       <div className="table-wrap">
         {sorted.length > 0 && (
@@ -190,8 +252,8 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
                   <td className="num">{formatPeso(d.value)}</td>
                   <td className="wrap">{d.next_step || <span className="dim">None</span>}</td>
                   <td><DueDate date={d.next_date} today={today} /></td>
-                  <td>{d.contact_name || <span className="dim">None</span>}</td>
-                  <td className="muted">{d.source}</td>
+                  <td><ContactCell name={d.contact_name} /></td>
+                  <td><SourcePill source={d.source} /></td>
                 </tr>
               ))}
             </tbody>
@@ -245,6 +307,7 @@ export function LeadsTable({
   return (
     <>
       <div className="toolbar">
+        <ViewName>All leads</ViewName>
         <Search value={q} onChange={setQ} label="Search leads" />
         <Filter value={status} onChange={setStatus} all="All statuses" options={LEAD_STATUSES} />
         <Filter value={tier} onChange={setTier} all="All tiers" options={TIERS} />
@@ -266,6 +329,14 @@ export function LeadsTable({
         <span className="count" aria-live="polite">
           {filtered.length} {filtered.length === 1 ? "lead" : "leads"}
         </span>
+        <ExportButton
+          name="leads"
+          head={["Company", "Status", "Tier", "Next step", "Due", "Contact", "Phone", "City", "Website", "Branches", "Source", "ICP", "Added"]}
+          rows={sorted.map((l) => [
+            l.company, l.status, l.tier, l.next_step, l.next_date, l.contact_name, l.contact_phone || l.phone,
+            l.city, l.website, l.branches, l.source, l.icp_name, String(l.created_at ?? "").slice(0, 10),
+          ])}
+        />
       </div>
       <div className="table-wrap">
         {sorted.length > 0 && (
@@ -294,7 +365,7 @@ export function LeadsTable({
                   <td className="wrap">{l.next_step || <span className="dim">None</span>}</td>
                   <td><DueDate date={l.next_date} today={today} /></td>
                   <td>
-                    {l.contact_name || (l.phone ? <span className="muted">Main line</span> : <span className="dim">None</span>)}
+                    {l.contact_name ? <PersonChip name={l.contact_name} /> : l.phone ? <span className="muted">Main line</span> : <span className="dim">None</span>}
                     {l.contact_matched && <span className="dim" title="Matched by company name. Not linked yet."> *</span>}
                     {(l.contact_phone || l.phone) && (
                       <a className="sub" href={`tel:${(l.contact_phone || l.phone || "").replace(/[^0-9+]/g, "")}`} onClick={(e) => e.stopPropagation()}>
@@ -303,7 +374,7 @@ export function LeadsTable({
                     )}
                   </td>
                   <td className="num">{l.branches ?? ""}</td>
-                  <td className="muted">{l.source}</td>
+                  <td><SourcePill source={l.source} /></td>
                   <td className="muted">{l.icp_name}</td>
                   <td className="muted">{formatDate(l.created_at)}</td>
                 </tr>
@@ -332,6 +403,7 @@ export function ContactsTable({ contacts }: { contacts: Contact[] }) {
   return (
     <>
       <div className="toolbar">
+        <ViewName>All contacts</ViewName>
         <Search value={q} onChange={setQ} label="Search contacts" />
         {q && (
           <button type="button" className="btn quiet small clear" onClick={() => setQ("")}>
@@ -341,6 +413,11 @@ export function ContactsTable({ contacts }: { contacts: Contact[] }) {
         <span className="count" aria-live="polite">
           {filtered.length} {filtered.length === 1 ? "contact" : "contacts"}
         </span>
+        <ExportButton
+          name="contacts"
+          head={["Name", "Role", "Company", "Email", "Phone", "Prefers"]}
+          rows={sorted.map((c) => [c.name, c.role, c.company, c.email, c.phone, c.channel])}
+        />
       </div>
       <div className="table-wrap">
         {sorted.length > 0 && (
@@ -358,8 +435,13 @@ export function ContactsTable({ contacts }: { contacts: Contact[] }) {
               {sorted.map((c) => (
                 <tr key={c.id} {...row(`/contacts/${c.id}`)}>
                   <td className="primary">
-                    <Link href={`/contacts/${c.id}`}>{c.name}</Link>
-                    {c.role && <span className="sub">{c.role}</span>}
+                    <span className="name-cell">
+                      <Avatar name={c.name} size={28} />
+                      <span>
+                        <Link href={`/contacts/${c.id}`}>{c.name}</Link>
+                        {c.role && <span className="sub">{c.role}</span>}
+                      </span>
+                    </span>
                   </td>
                   <td>{c.company}</td>
                   <td>{c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : <span className="dim">None</span>}</td>

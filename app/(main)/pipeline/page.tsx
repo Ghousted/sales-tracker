@@ -1,5 +1,6 @@
 import { wsId } from "@/lib/auth";
 import Board from "@/components/Board";
+import PipelineChart from "@/components/PipelineChart";
 import { listDeals } from "@/lib/data";
 import { formatPeso, isOverdue, todayManila } from "@/lib/format";
 
@@ -51,6 +52,10 @@ export default async function PipelinePage() {
           <div className="hint">{overdue ? "Follow up today" : "All on track"}</div>
         </div>
       </section>
+      <PipelineChart
+        today={today}
+        deals={deals.map((d) => ({ created_at: d.created_at, updated_at: d.updated_at, value: d.value, stage: d.stage }))}
+      />
       <Board deals={deals} today={today} />
     </>
   );
