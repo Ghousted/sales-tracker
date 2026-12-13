@@ -1,3 +1,4 @@
+import { wsId } from "@/lib/auth";
 import { DeleteScriptButton, ScriptButton } from "@/components/ActionDialog";
 import CopyButton from "@/components/CopyButton";
 import { SCRIPT_CATEGORIES } from "@/lib/constants";
@@ -11,7 +12,7 @@ function slug(s: string) {
 }
 
 export default async function ScriptsPage() {
-  const scripts = await listScripts();
+  const scripts = await listScripts(await wsId());
   const groups = new Map<string, Script[]>();
   for (const c of SCRIPT_CATEGORIES) groups.set(c, []);
   for (const s of scripts) {

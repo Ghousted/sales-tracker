@@ -1,6 +1,6 @@
 import { saveContact, saveDeal, saveLead } from "@/app/actions";
 import { CHANNELS, DEAL_STAGES, DEAL_TYPES, LEAD_STATUSES, SOURCES, TIERS } from "@/lib/constants";
-import type { Contact, Deal, Lead } from "@/lib/data";
+import type { Contact, Deal, Icp, Lead } from "@/lib/data";
 import CancelButton from "@/components/CancelButton";
 import Select from "@/components/Select";
 import SubmitButton from "@/components/SubmitButton";
@@ -121,10 +121,12 @@ export function DealForm({
 export function LeadForm({
   lead,
   contacts,
+  icps = [],
   error,
 }: {
   lead?: Lead | null;
   contacts: Contact[];
+  icps?: Icp[];
   error?: string;
 }) {
   const editing = !!lead;
@@ -195,6 +197,15 @@ export function LeadForm({
           Source
           <Select name="source" options={SOURCES} defaultValue={lead?.source} />
         </label>
+        <label className="field">
+          ICP
+          <Select
+            name="icp_id"
+            options={icps.map((i) => ({ value: String(i.id), label: i.name }))}
+            defaultValue={lead?.icp_id}
+            placeholder="No ICP"
+          />
+        </label>
         <label className="field full">
           Where the info came from (link)
           <input name="source_url" defaultValue={lead?.source_url ?? ""} autoComplete="off" />
@@ -235,6 +246,10 @@ export function ContactForm({ contact, error }: { contact?: Contact | null; erro
         <label className="field">
           Phone
           <input type="tel" name="phone" defaultValue={contact?.phone ?? ""} autoComplete="tel" />
+        </label>
+        <label className="field full">
+          LinkedIn
+          <input name="linkedin" defaultValue={contact?.linkedin ?? ""} placeholder="linkedin.com/in/..." autoComplete="off" />
         </label>
       </div>
       <Actions editing={editing} createLabel="Add contact" fallbackHref="/contacts" />

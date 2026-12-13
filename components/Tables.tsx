@@ -205,27 +205,40 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
 
 /* ---------- leads ---------- */
 
-export function LeadsTable({ leads, today }: { leads: Lead[]; today: string }) {
+export function LeadsTable({
+  leads,
+  today,
+  icps = [],
+  initialIcp = "",
+}: {
+  leads: Lead[];
+  today: string;
+  icps?: { id: number; name: string }[];
+  initialIcp?: string;
+}) {
   const row = useRowNav();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [tier, setTier] = useState("");
+  const [icp, setIcp] = useState(initialIcp);
   const filtered = useMemo(
     () =>
       leads.filter(
         (l) =>
           (!status || l.status === status) &&
           (!tier || l.tier === tier) &&
-          matches(q, l.company, l.contact_name, l.contact_phone, l.phone, l.city, l.website, l.source, l.next_step)
+          (!icp || String(l.icp_id ?? "") === icp) &&
+          matches(q, l.icp_name, l.company, l.contact_name, l.contact_phone, l.phone, l.city, l.website, l.source, l.next_step)
       ),
-    [leads, q, status, tier]
+    [leads, q, status, tier, icp]
   );
   const { sorted, toggle, key, dir } = useSort(filtered, "created_at", "desc");
-  const isFiltered = !!(q || status || tier);
+  const isFiltered = !!(q || status || tier || icp);
   const clear = () => {
     setQ("");
     setStatus("");
     setTier("");
+    setIcp("");
   };
   const th = { sortKey: key, dir, toggle };
 
@@ -235,6 +248,16 @@ export function LeadsTable({ leads, today }: { leads: Lead[]; today: string }) {
         <Search value={q} onChange={setQ} label="Search leads" />
         <Filter value={status} onChange={setStatus} all="All statuses" options={LEAD_STATUSES} />
         <Filter value={tier} onChange={setTier} all="All tiers" options={TIERS} />
+        {icps.length > 0 && (
+          <select aria-label="All ICPs" value={icp} onChange={(e) => setIcp(e.target.value)}>
+            <option value="">All ICPs</option>
+            {icps.map((i) => (
+              <option key={i.id} value={String(i.id)}>
+                {i.name}
+              </option>
+            ))}
+          </select>
+        )}
         {isFiltered && (
           <button type="button" className="btn quiet small clear" onClick={clear}>
             Clear
@@ -256,6 +279,7 @@ export function LeadsTable({ leads, today }: { leads: Lead[]; today: string }) {
                 <Th k="contact_name" {...th}>Contact</Th>
                 <Th k="branches" num {...th}>Branches</Th>
                 <Th k="source" {...th}>Source</Th>
+                <Th k="icp_name" {...th}>ICP</Th>
                 <Th k="created_at" {...th}>Added</Th>
               </tr>
             </thead>
@@ -280,6 +304,7 @@ export function LeadsTable({ leads, today }: { leads: Lead[]; today: string }) {
                   </td>
                   <td className="num">{l.branches ?? ""}</td>
                   <td className="muted">{l.source}</td>
+                  <td className="muted">{l.icp_name}</td>
                   <td className="muted">{formatDate(l.created_at)}</td>
                 </tr>
               ))}

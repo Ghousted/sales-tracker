@@ -1,3 +1,4 @@
+import { wsId } from "@/lib/auth";
 import Board from "@/components/Board";
 import { listDeals } from "@/lib/data";
 import { formatPeso, isOverdue, todayManila } from "@/lib/format";
@@ -6,7 +7,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Pipeline" };
 
 export default async function PipelinePage() {
-  const deals = await listDeals();
+  const deals = await listDeals(await wsId());
   const today = todayManila();
   const open = deals.filter((d) => d.stage !== "Won" && d.stage !== "Lost");
   const won = deals.filter((d) => d.stage === "Won");

@@ -104,10 +104,114 @@ CREATE TABLE IF NOT EXISTS app_meta (
   key TEXT PRIMARY KEY,
   value TEXT
 );
+
+-- Accounts and workspaces (one workspace for each company you sell for).
+CREATE TABLE IF NOT EXISTS users (
+  id SERIAL PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT,
+  password_hash TEXT,
+  session_version INTEGER NOT NULL DEFAULT 1,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS workspaces (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT,
+  website TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS workspace_members (
+  workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'owner',
+  PRIMARY KEY (workspace_id, user_id)
+);
+INSERT INTO workspaces (name) SELECT 'My company' WHERE NOT EXISTS (SELECT 1 FROM workspaces);
+
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE;
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS linkedin TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE;
+ALTER TABLE deals ADD COLUMN IF NOT EXISTS workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE;
+ALTER TABLE notes ADD COLUMN IF NOT EXISTS workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE;
+ALTER TABLE scripts ADD COLUMN IF NOT EXISTS workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE;
+UPDATE contacts SET workspace_id = (SELECT MIN(id) FROM workspaces) WHERE workspace_id IS NULL;
+UPDATE leads SET workspace_id = (SELECT MIN(id) FROM workspaces) WHERE workspace_id IS NULL;
+UPDATE deals SET workspace_id = (SELECT MIN(id) FROM workspaces) WHERE workspace_id IS NULL;
+UPDATE notes SET workspace_id = (SELECT MIN(id) FROM workspaces) WHERE workspace_id IS NULL;
+UPDATE scripts SET workspace_id = (SELECT MIN(id) FROM workspaces) WHERE workspace_id IS NULL;
+ALTER TABLE contacts ALTER COLUMN workspace_id SET NOT NULL;
+ALTER TABLE leads ALTER COLUMN workspace_id SET NOT NULL;
+ALTER TABLE deals ALTER COLUMN workspace_id SET NOT NULL;
+ALTER TABLE notes ALTER COLUMN workspace_id SET NOT NULL;
+ALTER TABLE scripts ALTER COLUMN workspace_id SET NOT NULL;
+-- Rows written without a workspace (for example by an older deployment after a rollback) go to the first one.
+DO $$
+DECLARE first_ws INTEGER;
+BEGIN
+  SELECT MIN(id) INTO first_ws FROM workspaces;
+  EXECUTE format('ALTER TABLE contacts ALTER COLUMN workspace_id SET DEFAULT %s', first_ws);
+  EXECUTE format('ALTER TABLE leads ALTER COLUMN workspace_id SET DEFAULT %s', first_ws);
+  EXECUTE format('ALTER TABLE deals ALTER COLUMN workspace_id SET DEFAULT %s', first_ws);
+  EXECUTE format('ALTER TABLE notes ALTER COLUMN workspace_id SET DEFAULT %s', first_ws);
+  EXECUTE format('ALTER TABLE scripts ALTER COLUMN workspace_id SET DEFAULT %s', first_ws);
+END $$;
+CREATE INDEX IF NOT EXISTS contacts_ws_idx ON contacts (workspace_id);
+CREATE INDEX IF NOT EXISTS leads_ws_idx ON leads (workspace_id);
+CREATE INDEX IF NOT EXISTS deals_ws_idx ON deals (workspace_id);
+CREATE INDEX IF NOT EXISTS scripts_ws_idx ON scripts (workspace_id);
+
+-- Ideal customer profiles, used by people and by AI agents to find leads.
+CREATE TABLE IF NOT EXISTS icps (
+  id SERIAL PRIMARY KEY,
+  workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  summary TEXT,
+  industries TEXT,
+  locations TEXT,
+  company_size TEXT,
+  min_branches INTEGER,
+  roles TEXT,
+  signals TEXT,
+  exclusions TEXT,
+  search_terms TEXT,
+  active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS icps_ws_idx ON icps (workspace_id);
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS icp_id INTEGER REFERENCES icps(id) ON DELETE SET NULL;
+
+-- API keys for agents. Only a SHA-256 hash of each key is stored.
+CREATE TABLE IF NOT EXISTS api_keys (
+  id SERIAL PRIMARY KEY,
+  workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  key_prefix TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_used_at TIMESTAMPTZ,
+  revoked_at TIMESTAMPTZ
+);
 `;
 
+/** Adds the starter scripts to a workspace. */
+export async function seedScripts(
+  run: (text: string, params: unknown[]) => Promise<unknown>,
+  workspaceId: number
+): Promise<void> {
+  let order = 0;
+  for (const s of DEFAULT_SCRIPTS) {
+    await run(
+      `INSERT INTO scripts (workspace_id, category, title, body, sort_order) VALUES ($1, $2, $3, $4, $5)`,
+      [workspaceId, s.category, s.title, s.body, order++]
+    );
+  }
+}
+
 /** Bump this whenever SCHEMA or the seed data changes, so existing databases migrate once. */
-const SCHEMA_VERSION = "3";
+const SCHEMA_VERSION = "4";
 
 async function migrate(): Promise<void> {
   // Fast path: one small query on cold start when the database is already up to date.
@@ -126,13 +230,8 @@ async function migrate(): Promise<void> {
     await client.query(SCHEMA);
     const seeded = await client.query(`SELECT 1 FROM app_meta WHERE key = 'scripts_seeded'`);
     if (seeded.rowCount === 0) {
-      let order = 0;
-      for (const s of DEFAULT_SCRIPTS) {
-        await client.query(
-          `INSERT INTO scripts (category, title, body, sort_order) VALUES ($1, $2, $3, $4)`,
-          [s.category, s.title, s.body, order++]
-        );
-      }
+      const ws = await client.query(`SELECT MIN(id) AS id FROM workspaces`);
+      await seedScripts((t, p) => client.query(t, p), ws.rows[0].id);
       await client.query(`INSERT INTO app_meta (key, value) VALUES ('scripts_seeded', 'yes')`);
     }
     await client.query(

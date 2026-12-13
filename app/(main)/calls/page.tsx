@@ -1,3 +1,4 @@
+import { wsId } from "@/lib/auth";
 import Link from "next/link";
 import { LogCallButton } from "@/components/ActionDialog";
 import { callQueue } from "@/lib/data";
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Calls" };
 
 export default async function CallsPage() {
-  const leads = await callQueue();
+  const leads = await callQueue(await wsId());
   const today = todayManila();
   const due = leads.filter((l) => l.next_date && l.next_date <= today).length;
   const fresh = leads.filter((l) => !l.last_contacted).length;

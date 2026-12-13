@@ -1,3 +1,4 @@
+import { wsId } from "@/lib/auth";
 import Link from "next/link";
 import { funnelCounts } from "@/lib/data";
 import { formatPeso } from "@/lib/format";
@@ -17,7 +18,7 @@ type Stage = {
 };
 
 export default async function PlaybookPage() {
-  const c = await funnelCounts();
+  const c = await funnelCounts(await wsId());
   const deal = (stage: string) => c.dealsByStage[stage] ?? { count: 0, value: 0 };
   const dealBadge = (stage: string) => {
     const d = deal(stage);

@@ -1,32 +1,32 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { sql } from "@/lib/db";
 import { authorize } from "@/lib/apiAuth";
-import { normalizePatch, patchLead } from "@/lib/leads";
+import { insertNote, normalizePatch, patchLead } from "@/lib/leads";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-async function findLead(id: string) {
+async function findLead(ws: number, id: string) {
   const n = Number(id);
   if (!Number.isInteger(n) || n < 1) return null;
   const rows = await sql<{ id: number; company: string; status: string }>(
-    `SELECT id, company, status FROM leads WHERE id = $1`,
-    [n]
+    `SELECT id, company, status FROM leads WHERE id = $1 AND workspace_id = $2`,
+    [n, ws]
   );
   return rows[0] ?? null;
 }
 
 /** GET /api/leads/:id returns one lead with all fields. */
 export async function GET(req: NextRequest, { params }: Ctx) {
-  const denied = authorize(req);
-  if (denied) return denied;
+  const auth = await authorize(req);
+  if ("denied" in auth) return auth.denied;
   const { id } = await params;
-  const lead = await findLead(id);
+  const lead = await findLead(auth.ws, id);
   if (!lead) return NextResponse.json({ error: "Lead not found." }, { status: 404 });
   const rows = await sql(
-    `SELECT id, company, website, phone, city, branches, tier, source, fit_score, signals, brief, source_url,
+    `SELECT id, company, website, phone, city, branches, tier, source, fit_score, signals, brief, source_url, icp_id, contact_id,
             status, next_step, next_date, last_contacted, created_at::text AS created_at
      FROM leads WHERE id = $1`,
     [lead.id]
@@ -42,10 +42,10 @@ export async function GET(req: NextRequest, { params }: Ctx) {
  * Leads marked "Do not contact" or "Converted" cannot be changed through the API.
  */
 export async function PATCH(req: NextRequest, { params }: Ctx) {
-  const denied = authorize(req);
-  if (denied) return denied;
+  const auth = await authorize(req);
+  if ("denied" in auth) return auth.denied;
   const { id } = await params;
-  const lead = await findLead(id);
+  const lead = await findLead(auth.ws, id);
   if (!lead) return NextResponse.json({ error: "Lead not found." }, { status: 404 });
   if (lead.status === "Do not contact" || lead.status === "Converted") {
     return NextResponse.json(
@@ -65,14 +65,11 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   }
   const input = body as Record<string, unknown>;
   const patch = normalizePatch(input);
-  const updated = await patchLead(lead.id, patch);
+  const updated = await patchLead(auth.ws, lead.id, patch);
 
   const note = typeof input.note === "string" ? input.note.trim().slice(0, 4000) : "";
   if (note) {
-    await sql(`INSERT INTO notes (entity_type, entity_id, body) VALUES ('lead', $1, $2)`, [
-      lead.id,
-      `API update: ${note}`,
-    ]);
+    await insertNote(auth.ws, "lead", lead.id, `API update: ${note}`);
   }
   if (updated.length === 0 && !note) {
     return NextResponse.json({ error: "Nothing to update." }, { status: 400 });

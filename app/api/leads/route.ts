@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { sql } from "@/lib/db";
 import { authorize } from "@/lib/apiAuth";
-import { findDuplicate, insertLead, normalizeLead } from "@/lib/leads";
+import { findDuplicate, insertLead, insertNote, normalizeLead } from "@/lib/leads";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,14 +15,15 @@ const MAX_BATCH = 100;
  * Optional: ?status=Do%20not%20contact
  */
 export async function GET(req: NextRequest) {
-  const denied = authorize(req);
-  if (denied) return denied;
+  const auth = await authorize(req);
+  if ("denied" in auth) return auth.denied;
+  const ws = auth.ws;
   const status = req.nextUrl.searchParams.get("status");
   const rows = await sql(
-    `SELECT id, company, website, phone, city, branches, tier, fit_score, status, source,
+    `SELECT id, company, website, phone, city, branches, tier, fit_score, status, source, icp_id,
             next_step, next_date, created_at::text AS created_at
-     FROM leads ${status ? "WHERE status = $1" : ""} ORDER BY id DESC LIMIT 5000`,
-    status ? [status] : []
+     FROM leads WHERE workspace_id = $1 ${status ? "AND status = $2" : ""} ORDER BY id DESC LIMIT 5000`,
+    status ? [ws, status] : [ws]
   );
   return NextResponse.json({ leads: rows });
 }
@@ -35,8 +36,9 @@ export async function GET(req: NextRequest) {
  * Duplicates (same company name or website domain) are skipped, including any lead marked "Do not contact".
  */
 export async function POST(req: NextRequest) {
-  const denied = authorize(req);
-  if (denied) return denied;
+  const auth = await authorize(req);
+  if ("denied" in auth) return auth.denied;
+  const ws = auth.ws;
 
   let body: unknown;
   try {
@@ -69,7 +71,7 @@ export async function POST(req: NextRequest) {
       continue;
     }
     if (lead.status === "Converted") lead.status = "New";
-    const dup = await findDuplicate(lead);
+    const dup = await findDuplicate(ws, lead);
     if (dup) {
       skipped.push({
         company: lead.company,
@@ -78,11 +80,8 @@ export async function POST(req: NextRequest) {
       });
       continue;
     }
-    const id = await insertLead(lead);
-    await sql(`INSERT INTO notes (entity_type, entity_id, body) VALUES ('lead', $1, $2)`, [
-      id,
-      "Added by the leads API.",
-    ]);
+    const id = await insertLead(ws, lead);
+    await insertNote(ws, "lead", id, "Added by the leads API.");
     created.push({ id, company: lead.company });
   }
 

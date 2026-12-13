@@ -90,3 +90,4 @@ export const SCRIPT_CATEGORIES = [
 ] as const;
 
 export const SESSION_COOKIE = "st_session";
+export const WORKSPACE_COOKIE = "st_ws";

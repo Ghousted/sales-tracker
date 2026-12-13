@@ -16,20 +16,24 @@ export default async function LoginPage({
         <h1>
           Sales <em>Tracker</em>
         </h1>
-        <p>Enter the team password to continue.</p>
+        <p>Sign in with an approved email.</p>
         {error === "1" && (
           <div className="alert" role="alert">
-            That password is not correct.
+            That email or password is not correct.
           </div>
         )}
         {error === "config" && (
           <div className="alert" role="alert">
-            The app is not set up yet. Add APP_PASSWORD and SESSION_SECRET in your Vercel project settings.
+            The app is not set up yet. Add SESSION_SECRET in your Vercel project settings.
           </div>
         )}
         <label className="field">
+          Email
+          <input type="email" name="email" autoComplete="username" required autoFocus />
+        </label>
+        <label className="field">
           Password
-          <input type="password" name="password" autoComplete="current-password" required autoFocus />
+          <input type="password" name="password" autoComplete="current-password" required />
         </label>
         <div className="form-actions">
           <SubmitButton pendingText="Signing in...">Sign in</SubmitButton>

@@ -4,6 +4,7 @@ import { LEAD_STATUSES, SOURCES, TIERS } from "@/lib/constants";
 export type LeadInput = {
   company: string;
   contact_id?: number | null;
+  icp_id?: number | null;
   tier?: string | null;
   source?: string | null;
   branches?: number | null;
@@ -51,6 +52,7 @@ export function normalizeLead(input: Record<string, unknown>): LeadInput | null 
   return {
     company,
     contact_id: cleanInt(input.contact_id, 1, 2_000_000_000),
+    icp_id: cleanInt(input.icp_id, 1, 2_000_000_000),
     tier: oneOf(input.tier, TIERS),
     source: oneOf(input.source, SOURCES),
     branches: cleanInt(input.branches, 0, 100_000),
@@ -70,6 +72,7 @@ export function normalizeLead(input: Record<string, unknown>): LeadInput | null 
 const COLS = [
   "company",
   "contact_id",
+  "icp_id",
   "tier",
   "source",
   "branches",
@@ -89,22 +92,44 @@ function values(l: LeadInput): unknown[] {
   return COLS.map((c) => l[c] ?? null);
 }
 
-export async function insertLead(l: LeadInput): Promise<number> {
-  const placeholders = COLS.map((_, i) => `$${i + 1}`).join(",");
+/** Drops a contact or ICP id that does not belong to the workspace. */
+async function checkRefs<T extends Partial<LeadInput>>(ws: number, l: T): Promise<T> {
+  const out = { ...l };
+  if (out.contact_id) {
+    const r = await sql(`SELECT 1 FROM contacts WHERE id = $1 AND workspace_id = $2`, [out.contact_id, ws]);
+    if (r.length === 0) out.contact_id = null;
+  }
+  if (out.icp_id) {
+    const r = await sql(`SELECT 1 FROM icps WHERE id = $1 AND workspace_id = $2`, [out.icp_id, ws]);
+    if (r.length === 0) out.icp_id = null;
+  }
+  return out;
+}
+
+export async function insertLead(ws: number, input: LeadInput): Promise<number> {
+  const l = await checkRefs(ws, input);
+  const placeholders = COLS.map((_, i) => `$${i + 2}`).join(",");
   const rows = await sql<{ id: number }>(
-    `INSERT INTO leads (${COLS.join(",")}) VALUES (${placeholders}) RETURNING id`,
-    values(l)
+    `INSERT INTO leads (workspace_id, ${COLS.join(",")}) VALUES ($1, ${placeholders}) RETURNING id`,
+    [ws, ...values(l)]
   );
   return rows[0].id;
 }
 
-export async function updateLead(id: number, l: LeadInput): Promise<void> {
+export async function updateLead(ws: number, id: number, input: LeadInput): Promise<void> {
+  const l = await checkRefs(ws, input);
   const sets = COLS.map((c, i) => `${c}=$${i + 1}`).join(", ");
-  await sql(`UPDATE leads SET ${sets} WHERE id=$${COLS.length + 1}`, [...values(l), id]);
+  await sql(`UPDATE leads SET ${sets} WHERE id=$${COLS.length + 1} AND workspace_id=$${COLS.length + 2}`, [
+    ...values(l),
+    id,
+    ws,
+  ]);
 }
 
 /** Fields an agent may change on an existing lead. Status is handled separately. */
 const PATCHABLE = [
+  "icp_id",
+  "contact_id",
   "website",
   "phone",
   "city",
@@ -142,11 +167,16 @@ export function normalizePatch(input: Record<string, unknown>): Partial<LeadInpu
   return out;
 }
 
-export async function patchLead(id: number, patch: Partial<LeadInput>): Promise<string[]> {
+export async function patchLead(ws: number, id: number, input: Partial<LeadInput>): Promise<string[]> {
+  const patch = await checkRefs(ws, input);
   const keys = Object.keys(patch) as (keyof LeadInput)[];
   if (keys.length === 0) return [];
   const sets = keys.map((k, i) => `${k}=$${i + 1}`).join(", ");
-  await sql(`UPDATE leads SET ${sets} WHERE id=$${keys.length + 1}`, [...keys.map((k) => patch[k] ?? null), id]);
+  await sql(`UPDATE leads SET ${sets} WHERE id=$${keys.length + 1} AND workspace_id=$${keys.length + 2}`, [
+    ...keys.map((k) => patch[k] ?? null),
+    id,
+    ws,
+  ]);
   return keys;
 }
 
@@ -163,14 +193,15 @@ export function domainOf(url: string | null | undefined): string | null {
 
 /** Finds an existing lead with the same company name or website domain. */
 export async function findDuplicate(
-  l: LeadInput
+  ws: number,
+  l: { company: string; website?: string | null }
 ): Promise<{ id: number; status: string } | null> {
   const domain = domainOf(l.website);
   const rows = await sql<{ id: number; status: string; company: string; website: string | null }>(
     `SELECT id, status, company, website FROM leads
-     WHERE lower(company) = lower($1) OR ($2::text IS NOT NULL AND website ILIKE '%' || $2 || '%')
+     WHERE workspace_id = $3 AND (lower(company) = lower($1) OR ($2::text IS NOT NULL AND website ILIKE '%' || $2 || '%'))
      ORDER BY id LIMIT 20`,
-    [l.company, domain]
+    [l.company, domain, ws]
   );
   const match = rows.find(
     (r) =>
@@ -178,4 +209,9 @@ export async function findDuplicate(
       (domain !== null && domainOf(r.website) === domain)
   );
   return match ? { id: match.id, status: match.status } : null;
+}
+
+/** Adds a note to a lead, deal or contact in a workspace. */
+export async function insertNote(ws: number, type: "lead" | "deal" | "contact", id: number, body: string): Promise<void> {
+  await sql(`INSERT INTO notes (workspace_id, entity_type, entity_id, body) VALUES ($1, $2, $3, $4)`, [ws, type, id, body]);
 }

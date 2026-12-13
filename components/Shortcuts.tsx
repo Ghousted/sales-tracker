@@ -11,7 +11,7 @@ function typing(el: EventTarget | null) {
 }
 
 /**
- * N: new item for this section. /: focus search. G then 1-7: go to a section.
+ * N: new item for this section. /: focus search. G then 1-8: go to a section.
  */
 export default function Shortcuts() {
   const router = useRouter();

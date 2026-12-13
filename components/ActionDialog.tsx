@@ -13,7 +13,7 @@ import type { Script } from "@/lib/data";
  * A small dialog for quick actions (log a call, edit a script) that stays on the current page.
  * Uses the same look as the route modals.
  */
-function Dialog({
+export function Dialog({
   open,
   onClose,
   title,
@@ -59,7 +59,7 @@ function Dialog({
   );
 }
 
-function ActionForm({
+export function ActionForm({
   action,
   onDone,
   onCancel,

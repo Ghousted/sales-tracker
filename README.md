@@ -1,6 +1,6 @@
 # Sales Tracker
 
-A small, password-protected sales tracker for a multi-branch software business. Built with Next.js and Postgres (Neon), deployed on Vercel.
+A private sales tracker for one owner who sells for several companies. Built with Next.js and Postgres (Neon), deployed on Vercel.
 
 ## What's inside
 
@@ -12,14 +12,32 @@ A small, password-protected sales tracker for a multi-branch software business. 
 - **Scripts**: editable cold call, gatekeeper, voicemail, objection, email, LinkedIn, follow-up, audit, discovery, and retainer scripts, with a copy button.
 - **Playbook**: the five-stage sales playbook, with live counts from the tracker.
 - **Notes**: a dated notes log on every deal, lead, and contact.
+- **Companies**: one workspace for each company you sell for. Each has its own leads, deals, contacts, scripts, ICPs and API keys. Switch company in the sidebar.
+- **ICPs**: ideal customer profiles for each company (industries, locations, size, branches, people to reach, buying signals, disqualifiers, search terms). Leads can link to an ICP, and the Leads page filters by ICP.
+- **Profile**: your name, your password, and API keys for AI agents.
 
 New records are added in pop-up forms. Tables and starter scripts are created automatically on first use, and older data is migrated to the new stage names.
 
 A lead marked **Do not contact** never appears in the call queue, and the API will not add it again.
 
+## Sign in
+
+Only the emails in `ALLOWED_EMAILS` can sign in (the owner's two emails when it is not set). The first time, an allowed email signs in with `APP_PASSWORD`, and the app then asks for a personal password. After that, `APP_PASSWORD` no longer works for that email. A password change signs out other browsers.
+
+## MCP server (for AI agents)
+
+`POST /api/mcp` is a remote MCP server (Streamable HTTP, stateless). Make an API key on the Profile page. The key works only in the company you choose for it.
+
+```bash
+claude mcp add --transport http sales-tracker https://YOUR-APP.vercel.app/api/mcp \
+  --header "Authorization: Bearer st_..."
+```
+
+Tools: `get_workspace`, `list_icps`, `search_places`, `check_duplicates`, `list_leads`, `get_lead`, `add_leads` (with nested contacts), `update_lead`, `save_contacts`, `list_contacts`, `add_note`. The `find_leads` prompt gives an agent a full workflow for one ICP.
+
 ## Leads API (for research agents)
 
-Set `LEADS_API_TOKEN` (20+ random characters) in Vercel. Send it as a bearer token.
+Send a Profile page API key as a bearer token. The old `LEADS_API_TOKEN` still works and maps to the first company.
 
 **Add leads**: `POST /api/leads` with one lead, an array, or `{ "leads": [...] }` (up to 100 per request).
 
@@ -47,8 +65,8 @@ Only collect published business contact details, and keep the source URL for eve
 
 1. Import the GitHub repository into Vercel and keep the detected Next.js settings.
 2. Connect a Neon Postgres database. This sets `DATABASE_URL`.
-3. Add `APP_PASSWORD`, `SESSION_SECRET` (32+ random characters), and optionally `LEADS_API_TOKEN`.
-4. Redeploy and sign in. Changing `APP_PASSWORD` signs everyone out.
+3. Add `APP_PASSWORD` (first-time password), `SESSION_SECRET` (32+ random characters), and optionally `ALLOWED_EMAILS` and `GOOGLE_PLACES_API_KEY`.
+4. Redeploy, sign in with an allowed email and `APP_PASSWORD`, then set your own password.
 
 ## Run it on your computer
 

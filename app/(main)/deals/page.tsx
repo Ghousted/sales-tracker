@@ -1,3 +1,4 @@
+import { wsId } from "@/lib/auth";
 import { DealsTable } from "@/components/Tables";
 import { listDeals } from "@/lib/data";
 import { todayManila } from "@/lib/format";
@@ -6,7 +7,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Deals" };
 
 export default async function DealsPage() {
-  const deals = await listDeals();
+  const deals = await listDeals(await wsId());
   return (
     <>
       <div className="page-head">

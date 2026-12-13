@@ -1,3 +1,4 @@
+import { wsId } from "@/lib/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { convertLead, deleteContact, deleteDeal, deleteLead } from "@/app/actions";
@@ -6,7 +7,7 @@ import { ContactForm, DealForm, LeadForm } from "@/components/Forms";
 import Notes from "@/components/Notes";
 import SubmitButton from "@/components/SubmitButton";
 import { StageBadge, StatusBadge } from "@/components/Badges";
-import { dealsForContact, getContact, getDeal, getLead, leadsForContact, listContacts } from "@/lib/data";
+import { dealsForContact, getContact, getDeal, getLead, leadsForContact, listContacts, listIcps } from "@/lib/data";
 import { formatDate, formatDateTime, formatPeso } from "@/lib/format";
 import { siteUrl } from "@/lib/links";
 import { LogCallButton } from "@/components/ActionDialog";
@@ -20,7 +21,7 @@ function parseId(id: string): number {
 /* ---------- new ---------- */
 
 export async function NewDeal({ error, stage }: { error?: string; stage?: string }) {
-  const contacts = await listContacts();
+  const contacts = await listContacts(await wsId());
   return (
     <div className="narrow">
       <div className="page-head">
@@ -32,13 +33,14 @@ export async function NewDeal({ error, stage }: { error?: string; stage?: string
 }
 
 export async function NewLead({ error }: { error?: string }) {
-  const contacts = await listContacts();
+  const ws = await wsId();
+  const [contacts, icps] = await Promise.all([listContacts(ws), listIcps(ws, true)]);
   return (
     <div className="narrow">
       <div className="page-head">
         <h1>New lead</h1>
       </div>
-      <LeadForm contacts={contacts} error={error} />
+      <LeadForm contacts={contacts} icps={icps} error={error} />
     </div>
   );
 }
@@ -58,7 +60,7 @@ export function NewContact({ error }: { error?: string }) {
 
 export async function DealView({ id, error }: { id: string; error?: string }) {
   const dealId = parseId(id);
-  const [deal, contacts] = await Promise.all([getDeal(dealId), listContacts()]);
+  const [deal, contacts] = await Promise.all([getDeal(await wsId(), dealId), listContacts(await wsId())]);
   if (!deal) notFound();
 
   return (
@@ -103,7 +105,8 @@ export async function DealView({ id, error }: { id: string; error?: string }) {
 
 export async function LeadView({ id, error }: { id: string; error?: string }) {
   const leadId = parseId(id);
-  const [lead, contacts] = await Promise.all([getLead(leadId), listContacts()]);
+  const ws = await wsId();
+  const [lead, contacts, icps] = await Promise.all([getLead(ws, leadId), listContacts(ws), listIcps(ws)]);
   if (!lead) notFound();
   const dnc = lead.status === "Do not contact";
   const site = siteUrl(lead.website);
@@ -156,7 +159,7 @@ export async function LeadView({ id, error }: { id: string; error?: string }) {
       )}
       <div className="grid-2">
         <div className="stack">
-          {(lead.brief || lead.signals || site || lead.last_contacted) && (
+          {(lead.brief || lead.signals || site || lead.last_contacted || lead.icp_name) && (
             <section className="panel" aria-labelledby={`glance-${lead.id}`}>
               <h2 id={`glance-${lead.id}`}>At a glance</h2>
               <dl className="facts">
@@ -182,6 +185,14 @@ export async function LeadView({ id, error }: { id: string; error?: string }) {
                     </dd>
                   </>
                 )}
+                {lead.icp_name && (
+                  <>
+                    <dt>ICP</dt>
+                    <dd>
+                      <Link href={`/leads?icp=${lead.icp_id}`}>{lead.icp_name}</Link>
+                    </dd>
+                  </>
+                )}
                 <dt>Last call</dt>
                 <dd>{lead.last_contacted ? formatDate(lead.last_contacted) : "Never"}</dd>
                 {lead.fit_score != null && (
@@ -198,6 +209,7 @@ export async function LeadView({ id, error }: { id: string; error?: string }) {
             key={[lead.status, lead.next_step, lead.next_date, lead.last_contacted, lead.phone].join("|")}
             lead={lead}
             contacts={contacts}
+            icps={icps}
             error={error}
           />
           {lead.contact_ref_id && (
@@ -219,10 +231,11 @@ export async function LeadView({ id, error }: { id: string; error?: string }) {
 
 export async function ContactView({ id, error }: { id: string; error?: string }) {
   const contactId = parseId(id);
+  const ws = await wsId();
   const [contact, deals, leads] = await Promise.all([
-    getContact(contactId),
-    dealsForContact(contactId),
-    leadsForContact(contactId),
+    getContact(ws, contactId),
+    dealsForContact(ws, contactId),
+    leadsForContact(ws, contactId),
   ]);
   if (!contact) notFound();
 
@@ -250,6 +263,11 @@ export async function ContactView({ id, error }: { id: string; error?: string })
           {contact.phone && (
             <a href={`tel:${contact.phone}`} className="btn">
               Call
+            </a>
+          )}
+          {contact.linkedin && (
+            <a href={siteUrl(contact.linkedin) ?? "#"} target="_blank" rel="noreferrer" className="btn">
+              LinkedIn
             </a>
           )}
           <form action={deleteContact}>

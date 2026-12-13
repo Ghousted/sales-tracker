@@ -1,3 +1,4 @@
+import { wsId } from "@/lib/auth";
 import { addNote, deleteNote } from "@/app/actions";
 import { listNotes, type Note } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
@@ -11,7 +12,7 @@ export default async function Notes({
   type: Note["entity_type"];
   id: number;
 }) {
-  const notes = await listNotes(type, id);
+  const notes = await listNotes(await wsId(), type, id);
   return (
     <section className="panel" aria-labelledby={`notes-${type}-${id}`}>
       <h2 id={`notes-${type}-${id}`}>
