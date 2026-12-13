@@ -35,11 +35,14 @@ claude mcp add --transport http sales-tracker https://YOUR-APP.vercel.app/api/mc
 
 Tools:
 
-- Research: `get_workspace` (company, ICPs, pipeline, Google searches left today), `list_icps`, `search_places`, `fetch_website`, `check_duplicates`.
+- Research: `get_workspace` (company, ICPs, pipeline, Google requests left today), `list_icps`, `icp_insights`, `search_places`, `place_details`, `count_branches`, `research_company`, `fetch_website`, `check_duplicates`.
+- ICPs: `create_icp` (starts paused until a person turns it on), `update_icp`.
 - Leads and contacts: `list_leads`, `get_lead`, `add_leads` (with nested contacts), `update_lead`, `save_contacts`, `list_contacts`, `add_note`.
 - Pipeline: `list_deals`, `get_deal`, `add_deal`, `update_deal`, `convert_lead`, `get_due_today`.
 
-The `find_leads` prompt gives an agent a full workflow for one ICP.
+Prompts: `find_leads` gives an agent a full workflow for one ICP. `improve_icp` updates an ICP from what converted and what was not a fit.
+
+`search_places`, `place_details` and each page of `count_branches` use one Google request from the daily limit (`PLACES_DAILY_LIMIT`, default 30).
 
 Keys are "Read and write" or "Read only". A read-only key does not see the tools that change data, and `POST`/`PATCH /api/leads` refuse it with 403. Every change an agent makes is logged with its key name and shows under "Agent activity" on the Profile page.
 

@@ -8,7 +8,7 @@ import { FetchError, fetchSite } from "@/lib/fetchSite";
 import { todayManila } from "@/lib/format";
 import { findDuplicate, insertLead, insertNote, normalizeLead, normalizePatch, patchLead } from "@/lib/leads";
 import { findContactDuplicate, insertContact, normalizeContact } from "@/lib/contacts";
-import { placesUsage, searchPlaces } from "@/lib/places";
+import { placeDetails, placesUsage, searchPlaces } from "@/lib/places";
 
 type Json = Record<string, unknown>;
 type Schema = Json;
@@ -174,6 +174,39 @@ async function dealFields(ws: number, a: Json): Promise<DealPatch> {
     d.contact_id = id;
   }
   return d;
+}
+
+const ICP_PROPS = {
+  summary: str("One or two sentences on who this customer is."),
+  industries: str("Industries or business types."),
+  locations: str("Cities, provinces or regions."),
+  company_size: str("Size, for example '20 to 200 staff'."),
+  min_branches: int("Fewest branches a good fit has.", { minimum: 0 }),
+  roles_to_reach: str("Job titles to contact."),
+  buying_signals: str("Facts that show they need what we sell."),
+  not_a_fit_when: str("When to skip a company."),
+  search_terms: { type: "array", maxItems: 40, items: { type: "string" }, description: "Search phrases for search_places. Replaces the list." },
+};
+
+type IcpPatch = Partial<Record<"name" | "summary" | "industries" | "locations" | "company_size" | "roles" | "signals" | "exclusions" | "search_terms", string | null> & { min_branches: number | null }>;
+
+/** Cleans ICP fields from an agent. Only fields that were sent are returned. */
+function icpFields(a: Json): IcpPatch {
+  const f: IcpPatch = {};
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(a, k);
+  const text = (v: unknown) => (v === null || v === undefined || String(v).trim() === "" ? null : String(v).trim().slice(0, 4000));
+  const map = { summary: "summary", industries: "industries", locations: "locations", company_size: "company_size", roles_to_reach: "roles", buying_signals: "signals", not_a_fit_when: "exclusions" } as const;
+  for (const [from, to] of Object.entries(map)) if (has(from)) f[to] = text(a[from]);
+  if (has("min_branches")) {
+    const n = Number(a.min_branches);
+    f.min_branches = a.min_branches === null || !Number.isInteger(n) || n < 0 ? null : n;
+  }
+  if (has("search_terms")) {
+    const list = Array.isArray(a.search_terms) ? a.search_terms : typeof a.search_terms === "string" ? a.search_terms.split("\n") : [];
+    const terms = list.map((t) => String(t).trim()).filter(Boolean).slice(0, 40);
+    f.search_terms = terms.length ? terms.join("\n").slice(0, 4000) : null;
+  }
+  return f;
 }
 
 /* ---------- tools ---------- */
@@ -772,6 +805,259 @@ export const TOOLS: Tool[] = [
       }
     },
   },
+  {
+    name: "place_details",
+    title: "Get place details (Google Places)",
+    description:
+      "Returns full Google data for one place_id from search_places: phone, website, rating, review count, opening hours, city and province. Uses one Google request from the daily limit, so call it only for good candidates.",
+    inputSchema: obj({ place_id: str("place_id from search_places.") }, ["place_id"]),
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    async run(ws, a) {
+      const r = await placeDetails(String(a.place_id ?? ""));
+      if (!r.ok) throw new ToolError(r.detail ? `${r.error} ${r.detail}` : r.error);
+      const dup = r.place.name ? await findDuplicate(ws, { company: r.place.name, website: r.place.website }) : null;
+      return { ...r.place, existing_lead_id: dup?.id ?? null, existing_status: dup?.status ?? null };
+    },
+  },
+  {
+    name: "count_branches",
+    title: "Count a brand's branches",
+    description:
+      "Searches Google Places for a brand name and counts its branches, with the address of each. Use it to check an ICP's min_branches. Uses 1 to 3 Google requests (one per page of 20).",
+    inputSchema: obj(
+      {
+        brand: str("Brand or company name, for example 'Uy Dental Clinic'."),
+        region: str("Two-letter country code. Defaults to PH.", { pattern: "^[A-Za-z]{2}$" }),
+        max_pages: int("Pages of 20 results to read, 1 to 3. Default 2.", { minimum: 1, maximum: 3 }),
+      },
+      ["brand"]
+    ),
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    async run(ws, a) {
+      const brand = String(a.brand ?? "").trim().slice(0, 120);
+      if (!brand) throw new ToolError("Give a brand name.");
+      const pages = Math.min(3, Math.max(1, Number(a.max_pages) || 2));
+      const words = brand
+        .toLowerCase()
+        .normalize("NFKD")
+        .replace(/[^a-z0-9 ]/g, " ")
+        .split(/\s+/)
+        .filter((w) => w.length > 2 && !["the", "and", "inc", "corp", "clinic", "store", "branch"].includes(w));
+      const seen = new Map<string, { name: string | null; address: string | null; status: string | null; phone: string | null }>();
+      let token = "";
+      let used = 0;
+      let others = 0;
+      let more = false;
+      for (let i = 0; i < pages; i++) {
+        const r = await searchPlaces(brand, token, String(a.region ?? "PH"));
+        if (!r.ok) {
+          if (used === 0) throw new ToolError(r.detail ? `${r.error} ${r.detail}` : r.error);
+          break;
+        }
+        used++;
+        for (const p of r.places) {
+          const name = (p.name ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]/g, " ");
+          const match = words.length === 0 ? true : words.every((w) => name.includes(w));
+          if (!match) {
+            others++;
+            continue;
+          }
+          if (p.place_id && !seen.has(p.place_id)) seen.set(p.place_id, { name: p.name, address: p.address, status: p.status, phone: p.phone });
+        }
+        more = Boolean(r.nextPageToken);
+        if (!r.nextPageToken) break;
+        token = r.nextPageToken;
+      }
+      const branches = [...seen.values()];
+      const open = branches.filter((b) => b.status !== "CLOSED_PERMANENTLY");
+      return {
+        brand,
+        branches_found: open.length,
+        closed_permanently: branches.length - open.length,
+        maybe_more: more,
+        google_requests_used: used,
+        other_businesses_skipped: others,
+        branches: open,
+      };
+    },
+  },
+  {
+    name: "research_company",
+    title: "Research a company website",
+    description:
+      "Reads a company's home page and up to 4 of its contact, about, team or branch pages in one call. Returns the combined emails, phones and social links, and a short text of each page. Use it before add_leads or update_lead.",
+    inputSchema: obj(
+      {
+        website: str("Company website or domain."),
+        max_pages: int("Pages to read, including the home page, 1 to 5. Default 4.", { minimum: 1, maximum: 5 }),
+      },
+      ["website"]
+    ),
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    async run(ws, a) {
+      const max = Math.min(5, Math.max(1, Number(a.max_pages) || 4));
+      let home;
+      try {
+        home = await fetchSite(String(a.website ?? ""));
+      } catch (e) {
+        if (e instanceof FetchError) throw new ToolError(e.message);
+        throw e;
+      }
+      const rank = (u: { text: string; url: string }) => {
+        const t = `${u.url} ${u.text}`.toLowerCase();
+        if (/contact/.test(t)) return 0;
+        if (/about/.test(t)) return 1;
+        if (/team|leadership|management/.test(t)) return 2;
+        if (/branch|location|store|clinic/.test(t)) return 3;
+        return 4;
+      };
+      const next = [...home.useful_links].sort((x, y) => rank(x) - rank(y)).slice(0, max - 1);
+      const pages = [home];
+      const failed: { url: string; error: string }[] = [];
+      for (const link of next) {
+        try {
+          pages.push(await fetchSite(link.url));
+        } catch (e) {
+          failed.push({ url: link.url, error: e instanceof FetchError ? e.message : "Could not read the page." });
+        }
+      }
+      const merge = (k: "emails" | "phones" | "social") => [...new Set(pages.flatMap((p) => p[k]))].slice(0, 30);
+      const dup = await findDuplicate(ws, { company: home.title ?? "", website: home.url });
+      return {
+        website: home.url,
+        title: home.title,
+        description: home.description,
+        emails: merge("emails"),
+        phones: merge("phones"),
+        social: merge("social"),
+        existing_lead_id: dup?.id ?? null,
+        pages: pages.map((p) => ({ url: p.url, title: p.title, text: p.text.slice(0, p === home ? 4000 : 2500) })),
+        failed,
+      };
+    },
+  },
+  {
+    name: "icp_insights",
+    title: "ICP insights",
+    description:
+      "Shows how each ICP performs: leads by status, conversion rate, won deal value, fit scores by outcome, top cities and sources, and examples of converted and Not a fit leads with their latest note. Use it to aim new searches at what works, or to improve an ICP.",
+    inputSchema: obj({ icp_id: int("One ICP. Leave empty for all active ICPs.") }),
+    annotations: { readOnlyHint: true },
+    async run(ws, a) {
+      const one = num(a.icp_id);
+      const icps = one ? [await getIcp(ws, one)].filter((i): i is Icp => !!i) : await listIcps(ws, true);
+      if (one && icps.length === 0) throw new ToolError("ICP not found.");
+      const results = [];
+      for (const icp of icps) {
+        const [status, fit, cities, sources, branches, won, converted, notFit] = await Promise.all([
+          sql<{ status: string; n: number }>(`SELECT status, COUNT(*)::int AS n FROM leads WHERE workspace_id = $1 AND icp_id = $2 GROUP BY status`, [ws, icp.id]),
+          sql<{ outcome: string; avg: number | null; n: number }>(
+            `SELECT CASE WHEN status = 'Converted' THEN 'converted' WHEN status IN ('Not a fit','Do not contact') THEN 'not_a_fit' ELSE 'open' END AS outcome,
+                    ROUND(AVG(fit_score))::int AS avg, COUNT(*)::int AS n
+             FROM leads WHERE workspace_id = $1 AND icp_id = $2 GROUP BY 1`,
+            [ws, icp.id]
+          ),
+          sql<{ city: string; n: number; converted: number }>(
+            `SELECT city, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE status = 'Converted')::int AS converted
+             FROM leads WHERE workspace_id = $1 AND icp_id = $2 AND city IS NOT NULL GROUP BY city ORDER BY converted DESC, n DESC LIMIT 10`,
+            [ws, icp.id]
+          ),
+          sql<{ source: string; n: number; converted: number }>(
+            `SELECT COALESCE(source, 'None') AS source, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE status = 'Converted')::int AS converted
+             FROM leads WHERE workspace_id = $1 AND icp_id = $2 GROUP BY 1 ORDER BY converted DESC, n DESC LIMIT 10`,
+            [ws, icp.id]
+          ),
+          sql<{ outcome: string; median: number | null }>(
+            `SELECT CASE WHEN status = 'Converted' THEN 'converted' WHEN status IN ('Not a fit','Do not contact') THEN 'not_a_fit' ELSE 'open' END AS outcome,
+                    percentile_cont(0.5) WITHIN GROUP (ORDER BY branches)::float AS median
+             FROM leads WHERE workspace_id = $1 AND icp_id = $2 AND branches IS NOT NULL GROUP BY 1`,
+            [ws, icp.id]
+          ),
+          sql<{ n: number; value: number }>(
+            `SELECT COUNT(*)::int AS n, COALESCE(SUM(d.value), 0)::float AS value
+             FROM deals d JOIN leads l ON l.id = d.lead_id
+             WHERE d.workspace_id = $1 AND l.icp_id = $2 AND d.stage = 'Won'`,
+            [ws, icp.id]
+          ),
+          sql(
+            `SELECT l.id, l.company, l.city, l.branches, l.fit_score, l.signals, d.stage AS deal_stage, d.value::float AS deal_value
+             FROM leads l LEFT JOIN deals d ON d.lead_id = l.id
+             WHERE l.workspace_id = $1 AND l.icp_id = $2 AND l.status = 'Converted' ORDER BY l.created_at DESC LIMIT 10`,
+            [ws, icp.id]
+          ),
+          sql(
+            `SELECT l.id, l.company, l.city, l.branches, l.fit_score,
+                    (SELECT n.body FROM notes n WHERE n.workspace_id = l.workspace_id AND n.entity_type = 'lead' AND n.entity_id = l.id
+                     ORDER BY n.created_at DESC LIMIT 1) AS latest_note
+             FROM leads l WHERE l.workspace_id = $1 AND l.icp_id = $2 AND l.status = 'Not a fit' ORDER BY l.created_at DESC LIMIT 10`,
+            [ws, icp.id]
+          ),
+        ]);
+        const total = status.reduce((s, r) => s + r.n, 0);
+        const conv = status.find((r) => r.status === "Converted")?.n ?? 0;
+        results.push({
+          icp: { id: icp.id, name: icp.name, active: icp.active },
+          leads: total,
+          leads_by_status: Object.fromEntries(status.map((r) => [r.status, r.n])),
+          conversion_rate: total ? Math.round((conv / total) * 1000) / 10 : null,
+          won_deals: won[0] ?? { n: 0, value: 0 },
+          avg_fit_score_by_outcome: Object.fromEntries(fit.map((r) => [r.outcome, { avg: r.avg, leads: r.n }])),
+          median_branches_by_outcome: Object.fromEntries(branches.map((r) => [r.outcome, r.median])),
+          top_cities: cities,
+          top_sources: sources,
+          converted_examples: converted,
+          not_a_fit_examples: notFit.map((r) => ({ ...r, latest_note: typeof r.latest_note === "string" ? r.latest_note.slice(0, 300) : null })),
+        });
+      }
+      const unassigned = await sql<{ n: number }>(`SELECT COUNT(*)::int AS n FROM leads WHERE workspace_id = $1 AND icp_id IS NULL`, [ws]);
+      return { icps: results, leads_without_icp: unassigned[0]?.n ?? 0 };
+    },
+  },
+  {
+    name: "create_icp",
+    title: "Create ICP",
+    description:
+      "Drafts a new ideal customer profile. It starts paused, so a person reviews it on the ICPs page and turns it on. Base it on get_workspace (what the company sells) and icp_insights.",
+    inputSchema: obj({ name: str("Short name, for example 'Multi-branch dental chains'."), ...ICP_PROPS }, ["name"]),
+    write: true,
+    async run(ws, a, agent) {
+      const name = typeof a.name === "string" ? a.name.trim().slice(0, 120) : "";
+      if (!name) throw new ToolError("Give the ICP a name.");
+      const f = icpFields(a);
+      const rows = await sql<{ id: number }>(
+        `INSERT INTO icps (workspace_id, name, summary, industries, locations, company_size, min_branches, roles, signals, exclusions, search_terms, active)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, false) RETURNING id`,
+        [ws, name, f.summary ?? null, f.industries ?? null, f.locations ?? null, f.company_size ?? null, f.min_branches ?? null,
+         f.roles ?? null, f.signals ?? null, f.exclusions ?? null, f.search_terms ?? null]
+      );
+      await logActivity(agent, "create_icp", `Drafted ICP ${name} (paused, needs review)`);
+      return { id: rows[0].id, name, active: false, next: "A person must turn it on in the ICPs page." };
+    },
+  },
+  {
+    name: "update_icp",
+    title: "Update ICP",
+    description:
+      "Changes fields on an ICP, for example to add search terms or exclusions you learned. Only the fields you send change. Agents cannot turn an ICP on or off.",
+    inputSchema: obj({ id: int("ICP id."), name: str("New name."), ...ICP_PROPS }, ["id"]),
+    write: true,
+    async run(ws, a, agent) {
+      const id = num(a.id);
+      const icp = id ? await getIcp(ws, id) : null;
+      if (!id || !icp) throw new ToolError("ICP not found.");
+      const f = icpFields(a);
+      if (typeof a.name === "string" && a.name.trim()) f.name = a.name.trim().slice(0, 120);
+      const keys = Object.keys(f) as (keyof typeof f)[];
+      if (!keys.length) throw new ToolError("Nothing to update.");
+      await sql(
+        `UPDATE icps SET ${keys.map((k, i) => `${k} = $${i + 3}`).join(", ")}, updated_at = now() WHERE id = $1 AND workspace_id = $2`,
+        [id, ws, ...keys.map((k) => f[k])]
+      );
+      const names: Record<string, string> = { roles: "roles_to_reach", signals: "buying_signals", exclusions: "not_a_fit_when" };
+      await logActivity(agent, "update_icp", `Updated ICP ${icp.name}: ${keys.map((k) => names[k] ?? k).join(", ")}`);
+      return { id, updated: keys.map((k) => names[k] ?? k) };
+    },
+  },
 ];
 
 /* ---------- prompts ---------- */
@@ -786,17 +1072,37 @@ export const PROMPTS = [
       { name: "count", description: "How many new leads to add. Default 10.", required: false },
     ],
   },
+  {
+    name: "improve_icp",
+    title: "Improve an ICP from results",
+    description: "Looks at which leads converted and which were not a fit, then updates the ICP's search terms, signals and exclusions.",
+    arguments: [{ name: "icp", description: "ICP id or name. Leave empty to use the first active ICP.", required: false }],
+  },
 ];
 
 export async function getPrompt(ws: number, name: string, args: Record<string, string>) {
-  if (name !== "find_leads") throw new ToolError(`Unknown prompt: ${name}`);
-  const icps = await listIcps(ws, true);
+  if (name !== "find_leads" && name !== "improve_icp") throw new ToolError(`Unknown prompt: ${name}`);
+  const icps = await listIcps(ws, name === "find_leads");
   const wanted = (args.icp ?? "").trim();
   const icp =
     (num(wanted) ? await getIcp(ws, Number(wanted)) : null) ??
     icps.find((i) => i.name.toLowerCase() === wanted.toLowerCase()) ??
     icps[0];
-  if (!icp) throw new ToolError("This company has no active ICP. Add one on the ICPs page first.");
+  if (!icp) throw new ToolError(name === "find_leads" ? "This company has no active ICP. Add one on the ICPs page first." : "This company has no ICP yet.");
+  if (name === "improve_icp") {
+    const text = `Improve the ideal customer profile "${icp.name}" (id ${icp.id}) from real results.
+
+1. Call get_workspace to learn what the company sells.
+2. Call icp_insights with icp_id ${icp.id}. Compare converted leads with Not a fit leads: cities, branch counts, fit scores, sources and the notes on Not a fit leads.
+3. Find patterns. For example: converted leads all have 5 or more branches, or Not a fit notes often say "uses another system".
+4. Call update_icp with only the changes the data supports: better search_terms, buying_signals, not_a_fit_when, locations or min_branches. Keep what still works.
+5. If there are fewer than 10 leads with an outcome, say the data is too thin and suggest only small changes.
+6. Report each change and the evidence for it.
+
+Current ICP:
+${JSON.stringify(icpView(icp), null, 2)}`;
+    return { description: `Improve ${icp.name}`, messages: [{ role: "user", content: { type: "text", text } }] };
+  }
   const count = Math.min(50, Math.max(1, Number(args.count) || 10));
   const w = await sql<{ name: string; description: string | null }>(`SELECT name, description FROM workspaces WHERE id = $1`, [ws]);
   const text = `You are a lead researcher for ${w[0]?.name ?? "this company"}.
@@ -807,10 +1113,11 @@ ICP (id ${icp.id}): ${icp.name}
 ${JSON.stringify(icpView(icp), null, 2)}
 
 Work like this:
-1. Search for candidates with search_places, using the ICP search terms and locations. Use web search too if you have it.
+0. Call icp_insights for ICP ${icp.id} first. Aim at the cities, sizes and sources that converted, and avoid patterns from Not a fit leads.
+1. Search for candidates with search_places, using the ICP search terms and locations. Use web search too if you have it. Check google_searches in get_workspace: Google requests are limited each day, so do not waste them.
 2. Skip results that already have existing_lead_id. Use check_duplicates for candidates from other sources.
-3. Drop companies that match "not_a_fit_when" or have fewer branches than min_branches.
-4. For each good candidate, find facts: website, main phone, city, branch count, and buying signals.
+3. Drop companies that match "not_a_fit_when". If the ICP has min_branches, use count_branches on the brand name to check.
+4. For each good candidate, use research_company on its website to find facts: what they do, main phone, emails, city, and buying signals. Use place_details only when you need a phone or website that the search did not give.
 5. Find 1 to 3 people to reach (see roles_to_reach) with role, email, phone or LinkedIn when public. Do not guess emails.
 6. Add them with add_leads in batches. Set icp_id to ${icp.id}, a fit_score from 0 to 100, "signals" with the facts that make them a fit, a short "brief" with a suggested opening line, source_url, and the contacts.
 7. Report what you added and what you skipped, with reasons.
@@ -823,7 +1130,8 @@ Only use public business information. Never add a company that is marked Do not 
 }
 
 export const INSTRUCTIONS =
-  "Sales Tracker MCP. Call get_workspace first to learn what this company sells, its ICPs, the pipeline, and how many Google searches are left today. " +
-  "Find leads: search_places, fetch_website and check_duplicates, then add_leads with contacts; update_lead and save_contacts enrich them. " +
+  "Sales Tracker MCP. Call get_workspace first to learn what this company sells, its ICPs, the pipeline, and how many Google requests are left today. " +
+  "Aim with icp_insights. Find leads with search_places, count_branches and place_details (Google, limited each day), research them with research_company or fetch_website, check check_duplicates, then add_leads with contacts. " +
+  "update_lead and save_contacts enrich leads. create_icp and update_icp draft or improve ICPs (new ICPs start paused). " +
   "Pipeline: list_deals, get_deal, add_deal, update_deal and convert_lead. Plan the day with get_due_today. " +
-  "The find_leads prompt gives a full workflow. Read-only keys see only the tools that do not change data. Every change is logged with your key name.";
+  "Prompts: find_leads and improve_icp. Read-only keys see only the tools that do not change data. Every change is logged with your key name.";
