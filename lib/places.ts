@@ -1,4 +1,27 @@
 // Google Places Text Search (New). The Google key stays on the server.
+import { sql } from "@/lib/db";
+import { todayManila } from "@/lib/format";
+
+/** Most Google searches the app sends in one day (Manila time), for all companies together. */
+export function dailyLimit(): number {
+  const n = Number(process.env.PLACES_DAILY_LIMIT);
+  return Number.isInteger(n) && n >= 0 ? n : 30;
+}
+
+/** Counts one search. Returns false when today's limit is already used, and then counts nothing. */
+async function takeSearch(): Promise<{ ok: boolean; used: number; limit: number }> {
+  const limit = dailyLimit();
+  if (limit === 0) return { ok: false, used: 0, limit };
+  const rows = await sql<{ searches: number }>(
+    `INSERT INTO places_usage (day, searches) VALUES ($1, 1)
+     ON CONFLICT (day) DO UPDATE SET searches = places_usage.searches + 1
+       WHERE places_usage.searches < $2
+     RETURNING searches`,
+    [todayManila(), limit]
+  );
+  if (rows[0]) return { ok: true, used: rows[0].searches, limit };
+  return { ok: false, used: limit, limit };
+}
 
 const FIELDS = [
   "places.id",
@@ -46,6 +69,14 @@ export async function searchPlaces(query: string, pageToken = "", regionCode = "
   if (!key) return { ok: false, status: 503, error: "Places search is off. Set GOOGLE_PLACES_API_KEY." };
   const q = query.trim().slice(0, 200);
   if (!q) return { ok: false, status: 400, error: "Add a search query." };
+  const quota = await takeSearch();
+  if (!quota.ok) {
+    return {
+      ok: false,
+      status: 429,
+      error: `The daily limit of ${quota.limit} Google searches is used. Try again tomorrow, or use web search.`,
+    };
+  }
   const region = /^[A-Za-z]{2}$/.test(regionCode) ? regionCode.toUpperCase() : "PH";
   const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
     method: "POST",

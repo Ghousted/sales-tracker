@@ -182,6 +182,12 @@ CREATE TABLE IF NOT EXISTS icps (
 CREATE INDEX IF NOT EXISTS icps_ws_idx ON icps (workspace_id);
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS icp_id INTEGER REFERENCES icps(id) ON DELETE SET NULL;
 
+-- Google Places searches for each day, so the app can stop before Google charges.
+CREATE TABLE IF NOT EXISTS places_usage (
+  day DATE PRIMARY KEY,
+  searches INTEGER NOT NULL DEFAULT 0
+);
+
 -- API keys for agents. Only a SHA-256 hash of each key is stored.
 CREATE TABLE IF NOT EXISTS api_keys (
   id SERIAL PRIMARY KEY,
@@ -211,7 +217,7 @@ export async function seedScripts(
 }
 
 /** Bump this whenever SCHEMA or the seed data changes, so existing databases migrate once. */
-const SCHEMA_VERSION = "4";
+const SCHEMA_VERSION = "5";
 
 async function migrate(): Promise<void> {
   // Fast path: one small query on cold start when the database is already up to date.

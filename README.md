@@ -57,7 +57,7 @@ Fields: `company` (required), `website`, `phone`, `city`, `branches`, `tier`, `s
 
 **Get or update one lead**: `GET /api/leads/:id` returns all fields. `PATCH /api/leads/:id` changes only the fields you send (for example `{"phone":"02 8123 4567","note":"Found on the official site"}`). Sending `null` or `""` clears a field; invalid values are ignored. `note` adds to the lead's notes. Leads marked Do not contact or Converted can't be changed through the API.
 
-**Google Places search**: set `GOOGLE_PLACES_API_KEY` in Vercel (a Places API (New) key with a spending cap), then call `GET /api/places/search?q=Uy Dental Clinic` with the same bearer token. It returns up to 20 places per page (name, address, published phone, website, Google Maps link) and a `nextPageToken` for more. Searching a brand name lists its branches. The Google key never leaves the server. Follow Google's terms on storing Places data: keep the essentials and the Maps link.
+**Google Places search**: set `GOOGLE_PLACES_API_KEY` in Vercel (a Places API (New) key with a spending cap), then call `GET /api/places/search?q=Uy Dental Clinic` with the same bearer token. It returns up to 20 places per page (name, address, published phone, website, Google Maps link) and a `nextPageToken` for more. Searching a brand name lists its branches. The Google key never leaves the server. The app sends at most `PLACES_DAILY_LIMIT` searches a day (default 30) for all companies together, so use stays inside Google's free amount. Follow Google's terms on storing Places data: keep the essentials and the Maps link.
 
 Only collect published business contact details, and keep the source URL for every lead.
 
