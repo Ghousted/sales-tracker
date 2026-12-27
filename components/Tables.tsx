@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { DueDate, EmailStatusTag, StageBadge, StatusBadge } from "@/components/Badges";
+import { DueDate, EmailStatusTag, Fit, StageBadge, StatusBadge } from "@/components/Badges";
 import Avatar, { PersonChip } from "@/components/Avatar";
 import { DownloadIcon, SearchIcon, SortIcon, TableIcon } from "@/components/Icons";
 import { DEAL_STAGES, LEAD_STATUSES, TIERS } from "@/lib/constants";
@@ -90,17 +90,6 @@ function NextStep({ step, date, today }: { step: string | null; date: string | n
 }
 
 /** A fit score from 0 to 100 as a number with a short bar. */
-function Fit({ score }: { score: number | null }) {
-  if (score == null) return null;
-  const tone = score >= 75 ? "high" : score >= 50 ? "mid" : "low";
-  return (
-    <span className={`fit ${tone}`} title={`Fit score ${score} of 100`}>
-      <span className="fit-bar"><span style={{ width: `${Math.max(4, Math.min(100, score))}%` }} /></span>
-      {score}
-    </span>
-  );
-}
-
 function Search({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
   return (
     <div className="search">

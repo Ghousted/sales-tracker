@@ -6,29 +6,18 @@ import ConfirmButton from "@/components/ConfirmButton";
 import { ContactForm, DealForm, LeadForm } from "@/components/Forms";
 import Notes from "@/components/Notes";
 import SubmitButton from "@/components/SubmitButton";
-import { EmailStatusTag, StageBadge, StatusBadge } from "@/components/Badges";
+import { DueDate, EmailStatusTag, Fit, StageBadge, StatusBadge } from "@/components/Badges";
 import { dealsForContact, getContact, getDeal, getLead, leadsForContact, listContacts, listIcps } from "@/lib/data";
-import { formatDate, formatDateTime, formatPeso, timeAgo } from "@/lib/format";
+import { formatDate, formatDateTime, formatPeso, timeAgo, todayManila } from "@/lib/format";
+import { plural, points } from "@/lib/text";
 import { PersonChip, Tile } from "@/components/Avatar";
 import { siteUrl } from "@/lib/links";
 import { LogCallButton } from "@/components/ActionDialog";
 
-function Score({ label, value, max, unit }: { label: string; value: number; max: number; unit?: string }) {
-  const pct = Math.max(0, Math.min(100, (value / max) * 100));
-  return (
-    <div className="score">
-      <span className={`score-bar${pct < 40 ? " low" : ""}`} aria-hidden="true">
-        <span style={{ height: `${pct}%` }} />
-      </span>
-      <div>
-        <div className="label">{label}</div>
-        <div className="value">
-          {value}
-          {unit && <small>{unit}</small>}
-        </div>
-      </div>
-    </div>
-  );
+/** "reyessantos.ph" from "https://www.reyessantos.ph/about". */
+function domainOf(url: string | null): string {
+  if (!url) return "";
+  return url.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");
 }
 
 function parseId(id: string): number {
@@ -125,63 +114,74 @@ export async function DealView({ id, error }: { id: string; error?: string }) {
   );
 }
 
-export async function LeadView({ id, error }: { id: string; error?: string }) {
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  const empty = children == null || children === "" || children === false;
+  return (
+    <div className="field-row">
+      <dt>{label}</dt>
+      <dd>{empty ? <span className="unset">Not set</span> : children}</dd>
+    </div>
+  );
+}
+
+export async function LeadView({ id, error, edit }: { id: string; error?: string; edit?: boolean }) {
   const leadId = parseId(id);
   const ws = await wsId();
   const [lead, contacts, icps] = await Promise.all([getLead(ws, leadId), listContacts(ws), listIcps(ws)]);
   if (!lead) notFound();
   const dnc = lead.status === "Do not contact";
   const site = siteUrl(lead.website);
+  const sourceLink = siteUrl(lead.source_url);
+  const today = todayManila();
+  const editing = edit || !!error;
+  const href = `/leads/${lead.id}`;
+  const signals = points(lead.signals);
+  const where = [lead.city, lead.branches != null ? plural(lead.branches, "branch", "branches") : null].filter(Boolean);
 
   return (
     <>
       <div className="page-head">
         <div className="record-head">
           <Tile name={lead.company} />
-          <div>
+          <div className="record-title">
             <h1>{lead.company}</h1>
             <div className="record-meta">
               <StatusBadge status={lead.status} />
-              {lead.icp_name && <span className="badge orange">{lead.icp_name}</span>}
-              {lead.contact_name && <PersonChip name={lead.contact_name} sub={lead.contact_role} />}
-              <span>Added {timeAgo(lead.created_at)}</span>
+              {where.length > 0 && <span>{where.join(" · ")}</span>}
+              {site && (
+                <a href={site} target="_blank" rel="noreferrer" className="record-link">
+                  {domainOf(lead.website)}
+                </a>
+              )}
+              <Fit score={lead.fit_score} />
             </div>
           </div>
         </div>
-        {lead.fit_score != null && (
-          <div className="scores">
-            <Score label="Fit score" value={lead.fit_score} max={100} unit="/100" />
+        {!editing && (
+          <div className="actions">
+            {lead.phone && !dnc && (
+              <a href={`tel:${lead.phone.replace(/[^0-9+]/g, "")}`} className="btn">
+                Call {lead.phone}
+              </a>
+            )}
+            {!dnc && lead.status !== "Converted" && <LogCallButton leadId={lead.id} company={lead.company} className="btn" />}
+            {lead.deal_id ? (
+              <Link href={`/deals/${lead.deal_id}`} className="btn">
+                Open deal
+              </Link>
+            ) : (
+              !dnc && (
+                <form action={convertLead}>
+                  <input type="hidden" name="id" value={lead.id} />
+                  <SubmitButton pendingText="Converting...">Convert to deal</SubmitButton>
+                </form>
+              )
+            )}
+            <Link href={`${href}?edit=1`} className="btn" replace scroll={false}>
+              Edit
+            </Link>
           </div>
         )}
-        <div className="actions">
-          {lead.phone && !dnc && (
-            <a href={`tel:${lead.phone.replace(/[^0-9+]/g, "")}`} className="btn">
-              Call {lead.phone}
-            </a>
-          )}
-          {!dnc && lead.status !== "Converted" && <LogCallButton leadId={lead.id} company={lead.company} className="btn" />}
-          {lead.deal_id ? (
-            <Link href={`/deals/${lead.deal_id}`} className="btn">
-              Open deal
-            </Link>
-          ) : (
-            !dnc && (
-              <form action={convertLead}>
-                <input type="hidden" name="id" value={lead.id} />
-                <SubmitButton pendingText="Converting...">Convert to deal</SubmitButton>
-              </form>
-            )
-          )}
-          <form action={deleteLead}>
-            <input type="hidden" name="id" value={lead.id} />
-            <ConfirmButton
-              title="Delete this lead?"
-              message={`${lead.company} and all of its notes will be removed. You cannot undo this.`}
-            >
-              Delete
-            </ConfirmButton>
-          </form>
-        </div>
       </div>
       {dnc && (
         <div className="dnc-banner" role="alert">
@@ -189,72 +189,125 @@ export async function LeadView({ id, error }: { id: string; error?: string }) {
         </div>
       )}
       <div className="grid-2">
-        <div className="stack">
-          {(lead.brief || lead.signals || site || lead.last_contacted || lead.icp_name) && (
-            <section className="panel" aria-labelledby={`glance-${lead.id}`}>
-              <h2 id={`glance-${lead.id}`}>At a glance</h2>
-              <dl className="facts">
-                {lead.brief && (
-                  <>
-                    <dt>Brief</dt>
-                    <dd>{lead.brief}</dd>
-                  </>
-                )}
-                {lead.signals && (
-                  <>
-                    <dt>Signals</dt>
-                    <dd>{lead.signals}</dd>
-                  </>
-                )}
-                {site && (
-                  <>
-                    <dt>Website</dt>
-                    <dd>
-                      <a href={site} target="_blank" rel="noreferrer">
-                        {lead.website}
-                      </a>
-                    </dd>
-                  </>
-                )}
-                {lead.icp_name && (
-                  <>
-                    <dt>ICP</dt>
-                    <dd>
-                      <Link href={`/leads?icp=${lead.icp_id}`}>{lead.icp_name}</Link>
-                    </dd>
-                  </>
-                )}
-                <dt>Last call</dt>
-                <dd>{lead.last_contacted ? formatDate(lead.last_contacted) : "Never"}</dd>
-                {lead.fit_score != null && (
-                  <>
-                    <dt>Fit</dt>
-                    <dd>{lead.fit_score}</dd>
-                  </>
-                )}
+        {editing ? (
+          <div className="stack">
+            <LeadForm lead={lead} contacts={contacts} icps={icps} error={error} cancelHref={href} />
+            <div className="danger-zone">
+              <span>Delete this lead and all of its notes.</span>
+              <form action={deleteLead}>
+                <input type="hidden" name="id" value={lead.id} />
+                <ConfirmButton
+                  title="Delete this lead?"
+                  message={`${lead.company} and all of its notes will be removed. You cannot undo this.`}
+                  className="btn small quiet quiet-danger"
+                >
+                  Delete lead
+                </ConfirmButton>
+              </form>
+            </div>
+          </div>
+        ) : (
+          <div className="stack">
+            <section className="panel lead-next" aria-label="Next step">
+              <div>
+                <div className="kicker">Next step</div>
+                <div className="lead-next-step">{lead.next_step || <span className="unset">No next step yet</span>}</div>
+              </div>
+              <dl className="lead-next-meta">
+                <div>
+                  <dt>Due</dt>
+                  <dd>
+                    {lead.next_date ? <DueDate date={lead.next_date} today={today} /> : <span className="unset">Not set</span>}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Last call</dt>
+                  <dd>{lead.last_contacted ? formatDate(lead.last_contacted) : "Never"}</dd>
+                </div>
               </dl>
             </section>
-          )}
-          {/* Re-mount the form when the lead changes elsewhere (for example after logging a call), so it never shows stale values. */}
-          <LeadForm
-            key={[lead.status, lead.next_step, lead.next_date, lead.last_contacted, lead.phone].join("|")}
-            lead={lead}
-            contacts={contacts}
-            icps={icps}
-            error={error}
-          />
-          {lead.contact_ref_id && (
-            <p className="meta-line">
-              <span>
-                Contact <Link href={`/contacts/${lead.contact_ref_id}`}>{lead.contact_name}</Link>
-                {lead.contact_role ? `, ${lead.contact_role}` : ""}
-                {lead.contact_matched && <span className="dim">. Matched by company name. Not linked yet.</span>}
-              </span>
-              {lead.contact_phone && <a href={`tel:${lead.contact_phone}`}>{lead.contact_phone}</a>}
-            </p>
-          )}
+
+            {(lead.brief || signals.length > 0) && (
+              <section className="panel" aria-labelledby={`prep-${lead.id}`}>
+                <h2 id={`prep-${lead.id}`}>Call prep</h2>
+                {lead.brief && <p className="lead-brief">{lead.brief}</p>}
+                {signals.length > 0 && (
+                  <div className={`icp-list good${lead.brief ? " after-brief" : ""}`}>
+                    <h3>Buying signals</h3>
+                    <ul>
+                      {signals.map((t, i) => (
+                        <li key={i}>{t}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </section>
+            )}
+
+            <section className="panel" aria-labelledby={`details-${lead.id}`}>
+              <div className="panel-head">
+                <h2 id={`details-${lead.id}`}>Details</h2>
+                <Link href={`${href}?edit=1`} className="btn small quiet" replace scroll={false}>
+                  Edit
+                </Link>
+              </div>
+              <dl className="field-grid">
+                <Field label="Business phone">
+                  {lead.phone && <a href={`tel:${lead.phone.replace(/[^0-9+]/g, "")}`}>{lead.phone}</a>}
+                </Field>
+                <Field label="Website">
+                  {site && (
+                    <a href={site} target="_blank" rel="noreferrer">
+                      {domainOf(lead.website)}
+                    </a>
+                  )}
+                </Field>
+                <Field label="City">{lead.city}</Field>
+                <Field label="Branches">{lead.branches}</Field>
+                <Field label="ICP">
+                  {lead.icp_name && <Link href={`/leads?icp=${lead.icp_id}`}>{lead.icp_name}</Link>}
+                </Field>
+                <Field label="Tier">{lead.tier}</Field>
+                <Field label="Source">{lead.source}</Field>
+                <Field label="Fit score">{lead.fit_score != null && `${lead.fit_score} of 100`}</Field>
+                <Field label="Where the info came from">
+                  {sourceLink && (
+                    <a href={sourceLink} target="_blank" rel="noreferrer">
+                      {domainOf(lead.source_url)}
+                    </a>
+                  )}
+                </Field>
+                <Field label="Added">{formatDate(lead.created_at)}</Field>
+              </dl>
+            </section>
+          </div>
+        )}
+        <div className="stack">
+          <section className="panel" aria-labelledby={`contact-${lead.id}`}>
+            <h2 id={`contact-${lead.id}`}>Contact</h2>
+            {lead.contact_name ? (
+              <div className="lead-contact">
+                <PersonChip name={lead.contact_name} sub={lead.contact_role} />
+                {lead.contact_phone && (
+                  <a href={`tel:${lead.contact_phone.replace(/[^0-9+]/g, "")}`} className="tabular">
+                    {lead.contact_phone}
+                  </a>
+                )}
+                {lead.contact_ref_id && (
+                  <Link href={`/contacts/${lead.contact_ref_id}`} className="lead-contact-link">
+                    Open contact
+                  </Link>
+                )}
+                {lead.contact_matched && <p className="dim">Matched by company name. Not linked yet.</p>}
+              </div>
+            ) : (
+              <p className="unset" style={{ margin: 0 }}>
+                No contact yet.
+              </p>
+            )}
+          </section>
+          <Notes type="lead" id={lead.id} />
         </div>
-        <Notes type="lead" id={lead.id} />
       </div>
     </>
   );

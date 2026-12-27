@@ -1,6 +1,7 @@
 import { saveContact, saveDeal, saveLead } from "@/app/actions";
 import { CHANNELS, DEAL_STAGES, DEAL_TYPES, LEAD_STATUSES, SOURCES, TIERS } from "@/lib/constants";
 import type { Contact, Deal, Icp, Lead } from "@/lib/data";
+import Link from "next/link";
 import CancelButton from "@/components/CancelButton";
 import Select from "@/components/Select";
 import SubmitButton from "@/components/SubmitButton";
@@ -14,10 +15,24 @@ function contactOptions(contacts: Contact[]): Opt[] {
   }));
 }
 
-function Actions({ editing, createLabel, fallbackHref }: { editing: boolean; createLabel: string; fallbackHref: string }) {
+function Actions({
+  editing,
+  createLabel,
+  fallbackHref,
+  cancelHref,
+}: {
+  editing: boolean;
+  createLabel: string;
+  fallbackHref: string;
+  cancelHref?: string;
+}) {
   return (
     <div className="form-actions">
-      {editing ? (
+      {editing && cancelHref ? (
+        <Link href={cancelHref} className="btn quiet" replace scroll={false}>
+          Cancel
+        </Link>
+      ) : editing ? (
         <button type="reset" className="btn quiet">
           Discard changes
         </button>
@@ -123,11 +138,14 @@ export function LeadForm({
   contacts,
   icps = [],
   error,
+  cancelHref,
 }: {
   lead?: Lead | null;
   contacts: Contact[];
   icps?: Icp[];
   error?: string;
+  /** When set, the form shows a Cancel link to this page in place of "Discard changes". */
+  cancelHref?: string;
 }) {
   const editing = !!lead;
   return (
@@ -211,7 +229,7 @@ export function LeadForm({
           <input name="source_url" defaultValue={lead?.source_url ?? ""} autoComplete="off" />
         </label>
       </div>
-      <Actions editing={editing} createLabel="Add lead" fallbackHref="/leads" />
+      <Actions editing={editing} createLabel="Add lead" fallbackHref="/leads" cancelHref={cancelHref} />
     </form>
   );
 }

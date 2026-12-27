@@ -1,49 +1,131 @@
 import { wsId } from "@/lib/auth";
 import Link from "next/link";
 import { LogCallButton } from "@/components/ActionDialog";
-import { callQueue } from "@/lib/data";
-import { formatDate, isOverdue, todayManila } from "@/lib/format";
+import { DueDate, Fit, StatusBadge } from "@/components/Badges";
+import { callQueue, type Lead } from "@/lib/data";
+import { formatDate, todayManila } from "@/lib/format";
 import { siteUrl } from "@/lib/links";
+import { plural, points, shortTier } from "@/lib/text";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Calls" };
 
+function CallCard({ l, today }: { l: Lead; today: string }) {
+  const site = siteUrl(l.website);
+  const phone = l.phone || l.contact_phone;
+  const signals = points(l.signals);
+  const meta = [l.city, l.branches != null ? plural(l.branches, "branch", "branches") : null, shortTier(l.tier)].filter(Boolean);
+
+  return (
+    <article className="call-card">
+      <div className="call-main">
+        <div className="call-title">
+          <Link href={`/leads/${l.id}`} className="company">
+            {l.company}
+          </Link>
+          <StatusBadge status={l.status} />
+        </div>
+        <div className="call-meta">
+          {meta.length > 0 && <span>{meta.join(" · ")}</span>}
+          <Fit score={l.fit_score} />
+        </div>
+        {l.contact_name && (
+          <div className="call-ask">
+            Ask for <strong>{l.contact_name}</strong>
+            {l.contact_role ? `, ${l.contact_role}` : ""}
+          </div>
+        )}
+        {(l.brief || signals.length > 0) && (
+          <dl className="call-prep">
+            {l.brief && (
+              <div>
+                <dt>Brief</dt>
+                <dd>{l.brief}</dd>
+              </div>
+            )}
+            {signals.length > 0 && (
+              <div>
+                <dt>Signals</dt>
+                <dd>{signals.join(". ")}.</dd>
+              </div>
+            )}
+          </dl>
+        )}
+      </div>
+      <div className="call-side">
+        {phone ? (
+          <a className="phone" href={`tel:${phone.replace(/[^0-9+]/g, "")}`}>
+            {phone}
+          </a>
+        ) : (
+          <span className="unset">No phone yet</span>
+        )}
+        <div className="call-next">
+          {l.next_step || l.next_date ? (
+            <>
+              <span>{l.next_step || "Next step"}</span>
+              {l.next_date && <DueDate date={l.next_date} today={today} />}
+            </>
+          ) : (
+            <span className="unset">No next step</span>
+          )}
+        </div>
+        <div className="call-last">{l.last_contacted ? `Last call ${formatDate(l.last_contacted)}` : "Never called"}</div>
+        <div className="call-buttons">
+          <LogCallButton leadId={l.id} company={l.company} className="btn small" />
+          {site && (
+            <a className="btn small quiet" href={site} target="_blank" rel="noreferrer">
+              Website
+            </a>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function Group({ title, leads, today }: { title: string; leads: Lead[]; today: string }) {
+  if (leads.length === 0) return null;
+  return (
+    <section className="call-group">
+      <h2 className="section-title">
+        {title} <span className="count-chip">{leads.length}</span>
+      </h2>
+      <div className="call-list">
+        {leads.map((l) => (
+          <CallCard key={l.id} l={l} today={today} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export default async function CallsPage() {
   const leads = await callQueue(await wsId());
   const today = todayManila();
-  const due = leads.filter((l) => l.next_date && l.next_date <= today).length;
+  const due = leads.filter((l) => l.next_date && l.next_date <= today);
+  const later = leads.filter((l) => !(l.next_date && l.next_date <= today));
   const fresh = leads.filter((l) => !l.last_contacted).length;
-  const withPhone = leads.filter((l) => l.phone || l.contact_phone).length;
+  const noPhone = leads.filter((l) => !l.phone && !l.contact_phone).length;
+
+  const summary = [
+    plural(leads.length, "lead"),
+    due.length ? `${due.length} due` : null,
+    fresh ? `${fresh} never called` : null,
+    noPhone ? `${noPhone} with no phone` : null,
+  ].filter(Boolean);
 
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Calls</h1>
+          {leads.length > 0 && <div className="page-sub">{summary.join(" · ")}</div>}
         </div>
         <div className="actions">
           <Link href="/scripts#cold-call" className="btn">
             Call scripts
           </Link>
-        </div>
-      </div>
-      <div className="stats">
-        <div className="stat accent">
-          <span className="label">In the queue</span>
-          <span className="value">{leads.length}</span>
-          <span className="hint">New, Contacted, or Qualifying. Best fit first.</span>
-        </div>
-        <div className="stat">
-          <span className="label">Never called</span>
-          <span className="value">{fresh}</span>
-        </div>
-        <div className="stat">
-          <span className="label">Have a phone number</span>
-          <span className="value">{withPhone}</span>
-        </div>
-        <div className={`stat${due ? " alert" : ""}`}>
-          <span className="label">Due today or overdue</span>
-          <span className="value">{due}</span>
         </div>
       </div>
 
@@ -56,63 +138,9 @@ export default async function CallsPage() {
           </Link>
         </div>
       ) : (
-        <div className="call-list">
-          {leads.map((l) => {
-            const site = siteUrl(l.website);
-            const phone = l.phone || l.contact_phone;
-            return (
-              <article key={l.id} className="call-card">
-                <div>
-                  <Link href={`/leads/${l.id}`} className="company">
-                    {l.company}
-                  </Link>
-                  <div className="meta">
-                    {[
-                      l.tier,
-                      l.branches != null ? `${l.branches} branches` : null,
-                      l.city,
-                      l.status,
-                      l.fit_score != null ? `Fit ${l.fit_score}` : null,
-                      l.last_contacted ? `Last call ${formatDate(l.last_contacted)}` : "Never called",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </div>
-                  {(l.contact_name || l.contact_role) && (
-                    <div className="meta">Ask for {[l.contact_name, l.contact_role].filter(Boolean).join(", ")}</div>
-                  )}
-                  {l.signals && <div className="signals">{l.signals}</div>}
-                  {l.brief && <div className="brief">{l.brief}</div>}
-                  {(l.next_step || l.next_date) && (
-                    <div className="meta" style={{ marginTop: 10 }}>
-                      Next: {l.next_step}
-                      {l.next_date && (
-                        <span className={isOverdue(l.next_date, today) ? "overdue" : ""}>
-                          {l.next_step ? " · " : ""}
-                          {formatDate(l.next_date)}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <div className="actions">
-                  {phone ? (
-                    <a className="phone" href={`tel:${phone.replace(/[^0-9+]/g, "")}`}>
-                      {phone}
-                    </a>
-                  ) : (
-                    <span className="meta">No phone yet</span>
-                  )}
-                  <LogCallButton leadId={l.id} company={l.company} />
-                  {site && (
-                    <a className="btn small" href={site} target="_blank" rel="noreferrer">
-                      Website
-                    </a>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+        <div className="call-groups">
+          <Group title="Due today or overdue" leads={due} today={today} />
+          <Group title={due.length ? "Up next" : "To call"} leads={later} today={today} />
         </div>
       )}
     </>

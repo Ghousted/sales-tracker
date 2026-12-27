@@ -8,12 +8,12 @@ export default async function LeadModal({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; edit?: string }>;
 }) {
-  const [{ id }, { error }] = await Promise.all([params, searchParams]);
+  const [{ id }, { error, edit }] = await Promise.all([params, searchParams]);
   return (
     <Modal label="Lead" variant="drawer" fullHref={`/leads/${id}`}>
-      <LeadView id={id} error={error} />
+      <LeadView id={id} error={error} edit={edit === "1"} />
     </Modal>
   );
 }

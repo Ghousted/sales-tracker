@@ -346,14 +346,6 @@ main.page {
   letter-spacing: -0.02em;
   box-shadow: 0 1px 2px rgba(16, 16, 20, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
-.scores { display: flex; gap: 22px; align-items: center; }
-.score { display: flex; gap: 10px; align-items: center; }
-.score-bar { width: 6px; height: 34px; border-radius: 3px; background: var(--mist-strong); position: relative; overflow: hidden; }
-.score-bar span { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 3px; background: var(--blue); }
-.score-bar.low span { background: var(--accent); }
-.score .label { font-size: 12.5px; color: var(--slate); }
-.score .value { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
-.score .value small { font-size: 12.5px; color: var(--ash); font-weight: 450; }
 @media (max-width: 720px) { .tile { width: 48px; height: 48px; font-size: 17px; border-radius: 13px; } }
 
 /* ---------- avatars and chips ---------- */
@@ -1015,34 +1007,72 @@ dialog.modal.confirm {
 
 /* ---------- call queue ---------- */
 
+.call-groups { display: flex; flex-direction: column; gap: 28px; }
+.call-group .section-title { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.count-chip { font-size: 12.5px; font-weight: 500; color: var(--slate); background: var(--mist); border-radius: 999px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
 .call-list { display: flex; flex-direction: column; gap: 10px; }
 .call-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 20px;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 24px;
   background: var(--paper);
   border-radius: var(--radius-elevated);
   box-shadow: var(--shadow-card);
   padding: 18px 20px;
 }
-.call-card .company { font-size: 17px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
-.call-card .meta { color: var(--slate); font-size: 13.5px; margin-top: 2px; }
-.call-card .brief { margin-top: 10px; font-size: 14px; white-space: pre-wrap; }
-.call-card .signals {
-  margin-top: 10px;
-  font-size: 13.5px;
-  color: var(--sienna);
-  background: var(--peach);
-  box-shadow: inset 0 0 0 1px var(--peach-line);
-  border-radius: var(--radius-small);
-  padding: 8px 12px;
-}
-.call-card .actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; min-width: 170px; }
-.call-card .phone { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+.call-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.call-card .company { font-size: 16.5px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
+.call-meta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; color: var(--slate); font-size: 13.5px; margin-top: 4px; }
+.call-ask { margin-top: 10px; font-size: 14px; color: var(--ink-2); }
+.call-ask strong { font-weight: 600; color: var(--ink); }
+.call-prep { margin: 12px 0 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.call-prep > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; }
+.call-prep dt { color: var(--slate); font-size: 13px; padding-top: 1px; }
+.call-prep dd { margin: 0; color: var(--ink-2); line-height: 1.5; white-space: pre-wrap; }
+.call-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; text-align: right; }
+.call-card .phone { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.call-next { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; font-size: 13.5px; color: var(--ink-2); }
+.call-last { font-size: 12.5px; color: var(--ash); }
+.call-buttons { display: flex; gap: 6px; margin-top: auto; padding-top: 8px; }
 @media (max-width: 720px) {
-  .call-card { grid-template-columns: 1fr; padding: 16px; }
-  .call-card .actions { flex-direction: row; flex-wrap: wrap; align-items: center; }
-  .call-card .phone { text-align: left; }
+  .call-card { grid-template-columns: 1fr; gap: 14px; padding: 16px; }
+  .call-side { align-items: flex-start; text-align: left; padding-top: 12px; border-top: 1px solid var(--line); }
+  .call-next { justify-content: flex-start; }
+  .call-prep > div { grid-template-columns: 1fr; gap: 2px; }
+}
+
+/* ---------- lead page ---------- */
+
+.page-sub { color: var(--slate); font-size: 13.5px; margin-top: 6px; }
+.unset { color: var(--ash); }
+.due-today { color: var(--ink); font-weight: 550; }
+.record-title { min-width: 0; }
+.record-link { color: var(--slate); text-decoration: underline; text-decoration-color: var(--smoke); }
+.record-link:hover { color: var(--ink); }
+.field-row dd a, .lead-contact a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--smoke); text-underline-offset: 3px; }
+.field-row dd a:hover, .lead-contact a:hover { text-decoration-color: var(--ink); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.panel-head h2 { margin: 0; }
+.kicker { font-size: 12.5px; color: var(--slate); margin-bottom: 4px; }
+.lead-next { display: flex; align-items: center; justify-content: space-between; gap: 16px 28px; flex-wrap: wrap; }
+.lead-next-step { font-size: 17px; font-weight: 600; letter-spacing: -0.015em; }
+.lead-next-meta { display: flex; gap: 28px; margin: 0; }
+.lead-next-meta dt { font-size: 12.5px; color: var(--slate); margin-bottom: 4px; }
+.lead-next-meta dd { margin: 0; font-size: 14px; }
+.lead-brief { margin: 0; font-size: 15px; line-height: 1.55; color: var(--ink); white-space: pre-wrap; }
+.icp-list.after-brief { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; margin: 0; }
+.field-row dt { font-size: 12.5px; color: var(--slate); margin-bottom: 3px; }
+.field-row dd { margin: 0; font-size: 14px; word-break: break-word; }
+.lead-contact { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 14px; }
+.lead-contact p { margin: 0; font-size: 13px; }
+.lead-contact-link { font-size: 13.5px; }
+.danger-zone { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 6px; font-size: 13.5px; color: var(--slate); }
+@media (max-width: 720px) {
+  .record-head { align-items: flex-start; gap: 14px; }
+  .record-head .tile { width: 40px; height: 40px; font-size: 14px; border-radius: 11px; }
+  .record-head h1 { font-size: 22px; }
+  .field-grid { grid-template-columns: 1fr; }
 }
 
 /* ---------- scripts ---------- */

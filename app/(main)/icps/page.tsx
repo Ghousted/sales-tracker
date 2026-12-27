@@ -2,17 +2,10 @@ import Link from "next/link";
 import { DeleteIcpButton, IcpButton } from "@/components/Settings";
 import { requireContext } from "@/lib/auth";
 import { listIcps, type Icp } from "@/lib/data";
+import { points } from "@/lib/text";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "ICPs" };
-
-/** Splits a free-text field into short points: one per line, or one per sentence. */
-function points(text: string | null): string[] {
-  if (!text) return [];
-  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
-  const parts = lines.length > 1 ? lines : text.split(/(?<=[.;])\s+(?=[A-Z0-9"(])/);
-  return parts.map((p) => p.replace(/^[-*•]\s*/, "").replace(/[.;]\s*$/, "").trim()).filter(Boolean);
-}
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -101,7 +94,7 @@ export default async function IcpsPage() {
       <div className="page-head">
         <div>
           <h1>ICPs</h1>
-          <div className="crumb">Who {workspace.name} sells to. Agents search for companies that match an active ICP.</div>
+          <div className="page-sub">Who {workspace.name} sells to. Agents search for companies that match an active ICP.</div>
         </div>
         <div className="actions">
           <IcpButton label="New ICP" />

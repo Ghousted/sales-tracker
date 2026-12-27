@@ -14,8 +14,8 @@ export function DueDate({ date, today }: { date: string | null; today: string })
   if (!date) return <span className="dim">None</span>;
   const late = isOverdue(date, today);
   return (
-    <span className={late ? "overdue" : ""} title={late ? "Overdue" : undefined}>
-      {formatDate(date)}
+    <span className={late ? "overdue" : date === today ? "due-today" : ""} title={late ? "Overdue" : undefined}>
+      {date === today ? "Today" : formatDate(date)}
       {late && <span className="visually-hidden"> (overdue)</span>}
     </span>
   );
@@ -31,6 +31,20 @@ export function EmailStatusTag({ status }: { status: string | null }) {
   return (
     <span className="badge amber email-tag" title={title}>
       {status === "pattern" ? "Likely" : "Guess"}
+    </span>
+  );
+}
+
+/** The fit score as a short bar and a number. */
+export function Fit({ score }: { score: number | null }) {
+  if (score == null) return null;
+  const tone = score >= 75 ? "high" : score >= 50 ? "mid" : "low";
+  return (
+    <span className={`fit ${tone}`} title={`Fit score ${score} of 100`}>
+      <span className="fit-bar">
+        <span style={{ width: `${Math.max(4, Math.min(100, score))}%` }} />
+      </span>
+      {score}
     </span>
   );
 }
