@@ -154,15 +154,6 @@ export async function LeadView({ id, error }: { id: string; error?: string }) {
           </div>
         )}
         <div className="actions">
-          <form action={deleteLead}>
-            <input type="hidden" name="id" value={lead.id} />
-            <ConfirmButton
-              title="Delete this lead?"
-              message={`${lead.company} and all of its notes will be removed. You cannot undo this.`}
-            >
-              Delete
-            </ConfirmButton>
-          </form>
           {lead.phone && !dnc && (
             <a href={`tel:${lead.phone.replace(/[^0-9+]/g, "")}`} className="btn">
               Call {lead.phone}
@@ -181,6 +172,15 @@ export async function LeadView({ id, error }: { id: string; error?: string }) {
               </form>
             )
           )}
+          <form action={deleteLead}>
+            <input type="hidden" name="id" value={lead.id} />
+            <ConfirmButton
+              title="Delete this lead?"
+              message={`${lead.company} and all of its notes will be removed. You cannot undo this.`}
+            >
+              Delete
+            </ConfirmButton>
+          </form>
         </div>
       </div>
       {dnc && (

@@ -360,7 +360,7 @@ export function DeleteIcpButton({ icp }: { icp: Icp }) {
       <ConfirmButton
         title="Delete this ICP?"
         message={`"${icp.name}" will be removed. Its leads stay, without an ICP.`}
-        className="btn small danger"
+        className="btn small quiet quiet-danger"
       >
         Delete
       </ConfirmButton>

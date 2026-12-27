@@ -8,7 +8,7 @@ import Avatar, { PersonChip } from "@/components/Avatar";
 import { DownloadIcon, SearchIcon, SortIcon, TableIcon } from "@/components/Icons";
 import { DEAL_STAGES, LEAD_STATUSES, TIERS } from "@/lib/constants";
 import type { Contact, Deal, Lead } from "@/lib/data";
-import { formatDate, formatPeso } from "@/lib/format";
+import { formatPeso } from "@/lib/format";
 import { useSort, type SortDir } from "@/components/useSort";
 
 function matches(q: string, ...fields: (string | number | null | undefined)[]) {
@@ -31,7 +31,7 @@ const SOURCE_TONE: Record<string, string> = {
 };
 
 function SourcePill({ source }: { source: string | null }) {
-  if (!source) return <span className="dim">None</span>;
+  if (!source) return null;
   return <span className={`badge ${SOURCE_TONE[source] ?? ""}`}>{source}</span>;
 }
 
@@ -71,7 +71,34 @@ function ExportButton({ name, head, rows }: { name: string; head: string[]; rows
 }
 
 function ContactCell({ name }: { name: string | null }) {
-  return name ? <PersonChip name={name} /> : <span className="dim">None</span>;
+  return name ? <PersonChip name={name} /> : null;
+}
+
+/** The next step with its due date under it. Overdue dates turn red. */
+function NextStep({ step, date, today }: { step: string | null; date: string | null; today: string }) {
+  if (!step && !date) return null;
+  return (
+    <>
+      {step && <span className="clamp-2">{step}</span>}
+      {date && (
+        <span className="sub">
+          <DueDate date={date} today={today} />
+        </span>
+      )}
+    </>
+  );
+}
+
+/** A fit score from 0 to 100 as a number with a short bar. */
+function Fit({ score }: { score: number | null }) {
+  if (score == null) return null;
+  const tone = score >= 75 ? "high" : score >= 50 ? "mid" : "low";
+  return (
+    <span className={`fit ${tone}`} title={`Fit score ${score} of 100`}>
+      <span className="fit-bar"><span style={{ width: `${Math.max(4, Math.min(100, score))}%` }} /></span>
+      {score}
+    </span>
+  );
 }
 
 function Search({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
@@ -127,6 +154,7 @@ function Th<K extends string>({
   dir,
   toggle,
   num,
+  hide,
 }: {
   k: K;
   children: React.ReactNode;
@@ -134,10 +162,13 @@ function Th<K extends string>({
   dir: SortDir;
   toggle: (k: K) => void;
   num?: boolean;
+  /** Hidden when the table is narrow. The cells in this column need the m-hide class too. */
+  hide?: boolean;
 }) {
   const active = sortKey === k;
+  const cls = [num ? "num" : "", hide ? "m-hide" : ""].filter(Boolean).join(" ");
   return (
-    <th className={num ? "num" : undefined} aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : undefined}>
+    <th className={cls || undefined} aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : undefined}>
       <button type="button" onClick={() => toggle(k)}>
         {children}
         <SortIcon size={13} dir={active ? dir : undefined} />
@@ -218,6 +249,7 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
             Clear
           </button>
         )}
+        <span className="tools-end">
         <span className="count" aria-live="polite">
           {filtered.length} {filtered.length === 1 ? "deal" : "deals"}, {formatPeso(total)}
         </span>
@@ -226,6 +258,7 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
           head={["Deal", "Company", "Stage", "Value", "Next step", "Due", "Contact", "Source", "Tier"]}
           rows={sorted.map((d) => [d.title, d.company, d.stage, d.value, d.next_step, d.next_date, d.contact_name, d.source, d.tier])}
         />
+        </span>
       </div>
       <div className="table-wrap">
         {sorted.length > 0 && (
@@ -235,10 +268,9 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
                 <Th k="title" {...th}>Deal</Th>
                 <Th k="stage" {...th}>Stage</Th>
                 <Th k="value" num {...th}>Value</Th>
-                <Th k="next_step" {...th}>Next step</Th>
-                <Th k="next_date" {...th}>Due</Th>
-                <Th k="contact_name" {...th}>Contact</Th>
-                <Th k="source" {...th}>Source</Th>
+                <Th k="next_date" {...th}>Next step</Th>
+                <Th k="contact_name" hide {...th}>Contact</Th>
+                <Th k="source" hide {...th}>Source</Th>
               </tr>
             </thead>
             <tbody>
@@ -248,12 +280,11 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
                     <Link href={`/deals/${d.id}`}>{d.title}</Link>
                     {d.company && d.company !== d.title && <span className="sub">{d.company}</span>}
                   </td>
-                  <td><StageBadge stage={d.stage} /></td>
-                  <td className="num">{formatPeso(d.value)}</td>
-                  <td className="wrap">{d.next_step || <span className="dim">None</span>}</td>
-                  <td><DueDate date={d.next_date} today={today} /></td>
-                  <td><ContactCell name={d.contact_name} /></td>
-                  <td><SourcePill source={d.source} /></td>
+                  <td className="nw m-side"><StageBadge stage={d.stage} /></td>
+                  <td className="num nw m-side2">{formatPeso(d.value)}</td>
+                  <td className="step"><NextStep step={d.next_step} date={d.next_date} today={today} /></td>
+                  <td className="nw m-hide"><ContactCell name={d.contact_name} /></td>
+                  <td className="nw m-hide"><SourcePill source={d.source} /></td>
                 </tr>
               ))}
             </tbody>
@@ -326,6 +357,7 @@ export function LeadsTable({
             Clear
           </button>
         )}
+        <span className="tools-end">
         <span className="count" aria-live="polite">
           {filtered.length} {filtered.length === 1 ? "lead" : "leads"}
         </span>
@@ -337,6 +369,7 @@ export function LeadsTable({
             l.city, l.website, l.branches, l.source, l.icp_name, String(l.created_at ?? "").slice(0, 10),
           ])}
         />
+        </span>
       </div>
       <div className="table-wrap">
         {sorted.length > 0 && (
@@ -345,13 +378,10 @@ export function LeadsTable({
               <tr>
                 <Th k="company" {...th}>Company</Th>
                 <Th k="status" {...th}>Status</Th>
-                <Th k="next_step" {...th}>Next step</Th>
-                <Th k="next_date" {...th}>Due</Th>
+                <Th k="fit_score" num {...th}>Fit</Th>
+                <Th k="next_date" {...th}>Next step</Th>
                 <Th k="contact_name" {...th}>Contact</Th>
-                <Th k="branches" num {...th}>Branches</Th>
-                <Th k="source" {...th}>Source</Th>
-                <Th k="icp_name" {...th}>ICP</Th>
-                <Th k="created_at" {...th}>Added</Th>
+                <Th k="icp_name" hide {...th}>ICP and source</Th>
               </tr>
             </thead>
             <tbody>
@@ -359,13 +389,17 @@ export function LeadsTable({
                 <tr key={l.id} {...row(`/leads/${l.id}`)}>
                   <td className="primary">
                     <Link href={`/leads/${l.id}`}>{l.company}</Link>
-                    {l.tier && <span className="sub">{l.tier}</span>}
+                    {(l.city || l.branches) && (
+                      <span className="sub">
+                        {[l.city, l.branches ? `${l.branches} ${l.branches === 1 ? "branch" : "branches"}` : null].filter(Boolean).join(" · ")}
+                      </span>
+                    )}
                   </td>
-                  <td><StatusBadge status={l.status} /></td>
-                  <td className="wrap">{l.next_step || <span className="dim">None</span>}</td>
-                  <td><DueDate date={l.next_date} today={today} /></td>
-                  <td>
-                    {l.contact_name ? <PersonChip name={l.contact_name} /> : l.phone ? <span className="muted">Main line</span> : <span className="dim">None</span>}
+                  <td className="nw m-side"><StatusBadge status={l.status} /></td>
+                  <td className="num nw m-side2"><Fit score={l.fit_score} /></td>
+                  <td className="step"><NextStep step={l.next_step} date={l.next_date} today={today} /></td>
+                  <td className="contact">
+                    {l.contact_name ? <PersonChip name={l.contact_name} /> : l.phone ? <span className="muted">Main line</span> : null}
                     {l.contact_matched && <span className="dim" title="Matched by company name. Not linked yet."> *</span>}
                     {(l.contact_phone || l.phone) && (
                       <a className="sub" href={`tel:${(l.contact_phone || l.phone || "").replace(/[^0-9+]/g, "")}`} onClick={(e) => e.stopPropagation()}>
@@ -373,10 +407,10 @@ export function LeadsTable({
                       </a>
                     )}
                   </td>
-                  <td className="num">{l.branches ?? ""}</td>
-                  <td><SourcePill source={l.source} /></td>
-                  <td className="muted">{l.icp_name}</td>
-                  <td className="muted">{formatDate(l.created_at)}</td>
+                  <td className="icp-cell m-hide">
+                    {l.icp_name && <span className="clamp-2">{l.icp_name}</span>}
+                    {l.source && <span className="sub">{l.source}</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -410,6 +444,7 @@ export function ContactsTable({ contacts }: { contacts: Contact[] }) {
             Clear
           </button>
         )}
+        <span className="tools-end">
         <span className="count" aria-live="polite">
           {filtered.length} {filtered.length === 1 ? "contact" : "contacts"}
         </span>
@@ -418,6 +453,7 @@ export function ContactsTable({ contacts }: { contacts: Contact[] }) {
           head={["Name", "Role", "Company", "Email", "Phone", "Prefers"]}
           rows={sorted.map((c) => [c.name, c.role, c.company, c.email, c.phone, c.channel])}
         />
+        </span>
       </div>
       <div className="table-wrap">
         {sorted.length > 0 && (
@@ -428,7 +464,7 @@ export function ContactsTable({ contacts }: { contacts: Contact[] }) {
                 <Th k="company" {...th}>Company</Th>
                 <Th k="email" {...th}>Email</Th>
                 <Th k="phone" {...th}>Phone</Th>
-                <Th k="channel" {...th}>Prefers</Th>
+                <Th k="channel" hide {...th}>Prefers</Th>
               </tr>
             </thead>
             <tbody>
@@ -443,19 +479,17 @@ export function ContactsTable({ contacts }: { contacts: Contact[] }) {
                       </span>
                     </span>
                   </td>
-                  <td>{c.company}</td>
-                  <td>
-                    {c.email ? (
+                  <td className="company">{c.company}</td>
+                  <td className="email">
+                    {c.email && (
                       <>
                         <a href={`mailto:${c.email}`}>{c.email}</a>
                         <EmailStatusTag status={c.email_status} />
                       </>
-                    ) : (
-                      <span className="dim">None</span>
                     )}
                   </td>
-                  <td>{c.phone ? <a href={`tel:${c.phone}`}>{c.phone}</a> : <span className="dim">None</span>}</td>
-                  <td className="muted">{c.channel}</td>
+                  <td className="nw">{c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}</td>
+                  <td className="muted nw m-hide">{c.channel}</td>
                 </tr>
               ))}
             </tbody>

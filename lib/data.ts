@@ -221,13 +221,15 @@ export type Icp = {
   search_terms: string | null;
   active: boolean;
   lead_count: number;
+  converted_count: number;
   updated_at: string;
 };
 
 const ICP_SELECT = `
   SELECT i.id, i.name, i.summary, i.industries, i.locations, i.company_size, i.min_branches, i.roles,
          i.signals, i.exclusions, i.search_terms, i.active, i.updated_at::text AS updated_at,
-         (SELECT COUNT(*)::int FROM leads l WHERE l.icp_id = i.id) AS lead_count
+         (SELECT COUNT(*)::int FROM leads l WHERE l.icp_id = i.id) AS lead_count,
+         (SELECT COUNT(*)::int FROM leads l WHERE l.icp_id = i.id AND l.status = 'Converted') AS converted_count
   FROM icps i`;
 
 export async function listIcps(ws: number, activeOnly = false): Promise<Icp[]> {
