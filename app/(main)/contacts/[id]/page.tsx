@@ -7,8 +7,8 @@ export default async function ContactPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; edit?: string }>;
 }) {
-  const [{ id }, { error }] = await Promise.all([params, searchParams]);
-  return <ContactView id={id} error={error} />;
+  const [{ id }, { error, edit }] = await Promise.all([params, searchParams]);
+  return <ContactView id={id} error={error} edit={edit === "1"} />;
 }

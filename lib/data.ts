@@ -49,6 +49,10 @@ export type Deal = {
   company: string | null;
   contact_id: number | null;
   contact_name: string | null;
+  contact_role: string | null;
+  contact_phone: string | null;
+  contact_email: string | null;
+  contact_email_status: string | null;
   lead_id: number | null;
   stage: string;
   deal_type: string | null;
@@ -71,7 +75,8 @@ export type Note = {
 };
 
 const DEAL_SELECT = `
-  SELECT d.*, c.name AS contact_name,
+  SELECT d.*, c.name AS contact_name, c.role AS contact_role, c.phone AS contact_phone,
+         c.email AS contact_email, c.email_status AS contact_email_status,
          d.created_at::text AS created_at, d.updated_at::text AS updated_at
   FROM deals d LEFT JOIN contacts c ON c.id = d.contact_id AND c.workspace_id = d.workspace_id`;
 

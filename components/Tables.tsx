@@ -19,22 +19,6 @@ function matches(q: string, ...fields: (string | number | null | undefined)[]) {
 
 /* ---------- shared bits ---------- */
 
-const SOURCE_TONE: Record<string, string> = {
-  Referral: "green",
-  Partner: "green",
-  "Warm outreach": "blue",
-  "Targeted outreach": "blue",
-  "Lead magnet": "orange",
-  "Content / inbound": "orange",
-  "Agent research": "amber",
-  Event: "amber",
-};
-
-function SourcePill({ source }: { source: string | null }) {
-  if (!source) return null;
-  return <span className={`badge ${SOURCE_TONE[source] ?? ""}`}>{source}</span>;
-}
-
 function ViewName({ children }: { children: React.ReactNode }) {
   return (
     <span className="view-name">
@@ -201,6 +185,10 @@ function useRowNav() {
 
 /* ---------- deals ---------- */
 
+function closedRank(stage: string) {
+  return stage === "Won" ? 1 : stage === "Lost" ? 2 : 0;
+}
+
 export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
   const row = useRowNav();
   const [q, setQ] = useState("");
@@ -216,8 +204,16 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
       ),
     [deals, q, stage, tier]
   );
-  const { sorted, toggle, key, dir } = useSort(filtered, "updated_at", "desc");
+  // stage_order sorts stages in pipeline order, not by name.
+  const rows = useMemo(() => filtered.map((d) => ({ ...d, stage_order: DEAL_STAGES.indexOf(d.stage as never) })), [filtered]);
+  const { sorted: bySort, toggle, key, dir } = useSort(rows, "updated_at", "desc");
+  // With the default sort, open deals come first, then won, then lost.
+  const sorted = useMemo(
+    () => (key === "updated_at" ? [...bySort].sort((a, b) => closedRank(a.stage) - closedRank(b.stage)) : bySort),
+    [bySort, key]
+  );
   const total = filtered.reduce((s, d) => s + Number(d.value || 0), 0);
+  const openValue = filtered.filter((d) => closedRank(d.stage) === 0).reduce((s, d) => s + Number(d.value || 0), 0);
   const isFiltered = !!(q || stage || tier);
   const clear = () => {
     setQ("");
@@ -240,7 +236,7 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
         )}
         <span className="tools-end">
         <span className="count" aria-live="polite">
-          {filtered.length} {filtered.length === 1 ? "deal" : "deals"}, {formatPeso(total)}
+          {filtered.length} {filtered.length === 1 ? "deal" : "deals"} · {stage ? formatPeso(total) : `${formatPeso(openValue)} open`}
         </span>
         <ExportButton
           name="deals"
@@ -255,7 +251,7 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
             <thead>
               <tr>
                 <Th k="title" {...th}>Deal</Th>
-                <Th k="stage" {...th}>Stage</Th>
+                <Th k="stage_order" {...th}>Stage</Th>
                 <Th k="value" num {...th}>Value</Th>
                 <Th k="next_date" {...th}>Next step</Th>
                 <Th k="contact_name" hide {...th}>Contact</Th>
@@ -264,7 +260,7 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
             </thead>
             <tbody>
               {sorted.map((d) => (
-                <tr key={d.id} {...row(`/deals/${d.id}`)}>
+                <tr key={d.id} className={d.stage === "Lost" ? "row-closed" : undefined} {...row(`/deals/${d.id}`)}>
                   <td className="primary">
                     <Link href={`/deals/${d.id}`}>{d.title}</Link>
                     {d.company && d.company !== d.title && <span className="sub">{d.company}</span>}
@@ -273,7 +269,7 @@ export function DealsTable({ deals, today }: { deals: Deal[]; today: string }) {
                   <td className="num nw m-side2">{formatPeso(d.value)}</td>
                   <td className="step"><NextStep step={d.next_step} date={d.next_date} today={today} /></td>
                   <td className="nw m-hide"><ContactCell name={d.contact_name} /></td>
-                  <td className="nw m-hide"><SourcePill source={d.source} /></td>
+                  <td className="nw m-hide muted">{d.source}</td>
                 </tr>
               ))}
             </tbody>
@@ -459,7 +455,7 @@ export function ContactsTable({ contacts }: { contacts: Contact[] }) {
             <tbody>
               {sorted.map((c) => (
                 <tr key={c.id} {...row(`/contacts/${c.id}`)}>
-                  <td className="primary">
+                  <td className="primary person">
                     <span className="name-cell">
                       <Avatar name={c.name} size={28} />
                       <span>

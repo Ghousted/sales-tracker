@@ -1067,6 +1067,72 @@ dialog.modal.confirm {
 .lead-contact { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 14px; }
 .lead-contact p { margin: 0; font-size: 13px; }
 .lead-contact-link { font-size: 13.5px; }
+.record-value { color: var(--ink); font-weight: 600; }
+.lead-contact-email { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; word-break: break-all; }
+td.primary.person { min-width: 220px; }
+
+/* deal stage track */
+.stage-panel { padding: 16px 20px; margin-bottom: 20px; }
+.stage-track { display: flex; align-items: center; gap: 20px; }
+.stage-track ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; flex: 1; min-width: 0; }
+.stage-track li button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 2px;
+  background: none;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 6px;
+}
+.stage-track button:disabled { cursor: default; }
+.stage-close .btn:disabled { opacity: 1; }
+.stage-track form { display: contents; }
+.stage-track .bar.is-pending { background: var(--smoke); animation: pulse 0.9s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: 0.45; } }
+.stage-track .bar { display: block; width: 100%; height: 6px; border-radius: 3px; background: var(--mist-strong); transition: background 0.2s; }
+.stage-track .name { font-size: 13px; color: var(--ash); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.stage-track li button:hover .bar { background: var(--smoke); }
+.stage-track li.done .bar { background: var(--ink-2); }
+.stage-track li.done .name { color: var(--slate); }
+.stage-track li.current .bar { background: var(--ink); }
+.stage-track li.current .name { color: var(--ink); font-weight: 600; }
+.stage-track.is-won li .bar { background: var(--green); }
+.stage-track.is-won li .name { color: var(--green); }
+.stage-track.is-lost li .bar { background: var(--mist-strong); }
+.stage-track.is-lost li .name { color: var(--ash); font-weight: 450; }
+.stage-close { display: flex; align-items: center; gap: 6px; flex: none; }
+.stage-now { display: none; }
+.stage-track.is-won .stage-now { color: var(--green); }
+.stage-close .btn.is-on.won { background: var(--green-soft); color: var(--green); border-color: var(--green-line); }
+.stage-close .btn.is-on.lost { background: var(--mist); color: var(--ink-2); border-color: var(--line-strong); }
+.stage-close .overdue { font-size: 13px; margin-right: 6px; }
+
+/* linked deals and leads on a contact */
+.linked-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; }
+.linked-list li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.linked-list li:first-child { border-top: 0; padding-top: 0; }
+.linked-list a { color: var(--ink); font-weight: 500; }
+.linked-kind { font-size: 12.5px; color: var(--ash); }
+.linked-end { display: inline-flex; align-items: center; gap: 10px; }
+#linked-title { display: flex; align-items: center; gap: 8px; }
+tr.row-closed td { color: var(--ash); }
+tr.row-closed td.primary a { color: var(--slate); }
+@media (max-width: 720px) {
+  .stage-track { flex-direction: column; align-items: stretch; gap: 12px; }
+  .stage-track ol { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .stage-track .name { display: none; }
+  .stage-track li button { padding: 10px 0; }
+  .stage-now { display: block; font-size: 14px; font-weight: 550; }
+  .stage-close { justify-content: flex-start; }
+  .linked-list li { grid-template-columns: minmax(0, 1fr) auto; }
+  .linked-kind { display: none; }
+}
+
 .danger-zone { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 6px; font-size: 13.5px; color: var(--slate); }
 @media (max-width: 720px) {
   .record-head { align-items: flex-start; gap: 14px; }

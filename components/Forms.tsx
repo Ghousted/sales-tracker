@@ -53,11 +53,13 @@ export function DealForm({
   contacts,
   error,
   stage,
+  cancelHref,
 }: {
   deal?: Deal | null;
   contacts: Contact[];
   error?: string;
   stage?: string;
+  cancelHref?: string;
 }) {
   const editing = !!deal;
   const initialStage = deal?.stage ?? (DEAL_STAGES.includes(stage as never) ? stage : "Qualified");
@@ -128,7 +130,7 @@ export function DealForm({
           <input type="date" name="expected_close" defaultValue={deal?.expected_close ?? ""} />
         </label>
       </div>
-      <Actions editing={editing} createLabel="Create deal" fallbackHref="/pipeline" />
+      <Actions editing={editing} createLabel="Create deal" fallbackHref="/pipeline" cancelHref={cancelHref} />
     </form>
   );
 }
@@ -234,7 +236,15 @@ export function LeadForm({
   );
 }
 
-export function ContactForm({ contact, error }: { contact?: Contact | null; error?: string }) {
+export function ContactForm({
+  contact,
+  error,
+  cancelHref,
+}: {
+  contact?: Contact | null;
+  error?: string;
+  cancelHref?: string;
+}) {
   const editing = !!contact;
   return (
     <form action={saveContact} className={formClass(editing)}>
@@ -270,7 +280,7 @@ export function ContactForm({ contact, error }: { contact?: Contact | null; erro
           <input name="linkedin" defaultValue={contact?.linkedin ?? ""} placeholder="linkedin.com/in/..." autoComplete="off" />
         </label>
       </div>
-      <Actions editing={editing} createLabel="Add contact" fallbackHref="/contacts" />
+      <Actions editing={editing} createLabel="Add contact" fallbackHref="/contacts" cancelHref={cancelHref} />
     </form>
   );
 }

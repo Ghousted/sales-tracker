@@ -8,16 +8,111 @@ import Notes from "@/components/Notes";
 import SubmitButton from "@/components/SubmitButton";
 import { DueDate, EmailStatusTag, Fit, StageBadge, StatusBadge } from "@/components/Badges";
 import { dealsForContact, getContact, getDeal, getLead, leadsForContact, listContacts, listIcps } from "@/lib/data";
-import { formatDate, formatDateTime, formatPeso, timeAgo, todayManila } from "@/lib/format";
+import { formatDate, formatPeso, timeAgo, todayManila } from "@/lib/format";
 import { plural, points } from "@/lib/text";
 import { PersonChip, Tile } from "@/components/Avatar";
 import { siteUrl } from "@/lib/links";
 import { LogCallButton } from "@/components/ActionDialog";
+import StageTrack from "@/components/StageTrack";
 
 /** "reyessantos.ph" from "https://www.reyessantos.ph/about". */
 function domainOf(url: string | null): string {
   if (!url) return "";
   return url.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");
+}
+
+function telHref(phone: string) {
+  return `tel:${phone.replace(/[^0-9+]/g, "")}`;
+}
+
+/** The contact for a lead or a deal, in the side column. */
+function ContactPanel({
+  id,
+  name,
+  role,
+  phone,
+  email,
+  emailStatus,
+  contactId,
+  matched,
+}: {
+  id: string;
+  name: string | null;
+  role: string | null;
+  phone: string | null;
+  email?: string | null;
+  emailStatus?: string | null;
+  contactId: number | null;
+  matched?: boolean;
+}) {
+  return (
+    <section className="panel" aria-labelledby={id}>
+      <h2 id={id}>Contact</h2>
+      {name ? (
+        <div className="lead-contact">
+          <PersonChip name={name} sub={role} />
+          {phone && (
+            <a href={telHref(phone)} className="tabular">
+              {phone}
+            </a>
+          )}
+          {email && (
+            <span className="lead-contact-email">
+              <a href={`mailto:${email}`}>{email}</a>
+              <EmailStatusTag status={emailStatus ?? null} />
+            </span>
+          )}
+          {contactId && (
+            <Link href={`/contacts/${contactId}`} className="lead-contact-link">
+              Open contact
+            </Link>
+          )}
+          {matched && <p className="dim">Matched by company name. Not linked yet.</p>}
+        </div>
+      ) : (
+        <p className="unset" style={{ margin: 0 }}>
+          No contact yet.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** The Delete control. It shows only in Edit mode, below the form. */
+function DangerZone({
+  action,
+  id,
+  text,
+  title,
+  message,
+  label,
+}: {
+  action: (fd: FormData) => Promise<void>;
+  id: number;
+  text: string;
+  title: string;
+  message: string;
+  label: string;
+}) {
+  return (
+    <div className="danger-zone">
+      <span>{text}</span>
+      <form action={action}>
+        <input type="hidden" name="id" value={id} />
+        <ConfirmButton title={title} message={message} className="btn small quiet quiet-danger">
+          {label}
+        </ConfirmButton>
+      </form>
+    </div>
+  );
+}
+
+function EditLink({ href, small }: { href: string; small?: boolean }) {
+  return (
+    <Link href={`${href}?edit=1`} className={small ? "btn small quiet" : "btn"} replace scroll={false}>
+      Edit
+    </Link>
+  );
 }
 
 function parseId(id: string): number {
@@ -66,49 +161,117 @@ export function NewContact({ error }: { error?: string }) {
 
 /* ---------- detail ---------- */
 
-export async function DealView({ id, error }: { id: string; error?: string }) {
+export async function DealView({ id, error, edit }: { id: string; error?: string; edit?: boolean }) {
   const dealId = parseId(id);
-  const [deal, contacts] = await Promise.all([getDeal(await wsId(), dealId), listContacts(await wsId())]);
+  const ws = await wsId();
+  const [deal, contacts] = await Promise.all([getDeal(ws, dealId), listContacts(ws)]);
   if (!deal) notFound();
+  const editing = edit || !!error;
+  const href = `/deals/${deal.id}`;
+  const today = todayManila();
+  const closed = deal.stage === "Won" || deal.stage === "Lost";
 
   return (
     <>
       <div className="page-head">
         <div className="record-head">
           <Tile name={deal.company || deal.title} />
-          <div>
+          <div className="record-title">
             <h1>{deal.title}</h1>
             <div className="record-meta">
               <StageBadge stage={deal.stage} />
-              <span className="badge tabular">{formatPeso(deal.value)}</span>
-              {deal.contact_name && <PersonChip name={deal.contact_name} />}
+              <span className="record-value tabular">{formatPeso(deal.value)}</span>
+              {deal.company && deal.company !== deal.title && <span>{deal.company}</span>}
               <span>Edited {timeAgo(deal.updated_at)}</span>
             </div>
           </div>
         </div>
-        <div className="actions">
-          <form action={deleteDeal}>
-            <input type="hidden" name="id" value={deal.id} />
-            <ConfirmButton
+        {!editing && (
+          <div className="actions">
+            {deal.contact_phone && (
+              <a href={telHref(deal.contact_phone)} className="btn">
+                Call {deal.contact_phone}
+              </a>
+            )}
+            {deal.lead_id && (
+              <Link href={`/leads/${deal.lead_id}`} className="btn">
+                Open lead
+              </Link>
+            )}
+            <EditLink href={href} />
+          </div>
+        )}
+      </div>
+      {!editing && (
+        <section className="panel stage-panel" aria-label="Stage">
+          <StageTrack id={deal.id} stage={deal.stage} />
+        </section>
+      )}
+      <div className="grid-2">
+        {editing ? (
+          <div className="stack">
+            <DealForm deal={deal} contacts={contacts} error={error} cancelHref={href} />
+            <DangerZone
+              action={deleteDeal}
+              id={deal.id}
+              text="Delete this deal and all of its notes."
               title="Delete this deal?"
               message={`"${deal.title}" and all of its notes will be removed. You cannot undo this.`}
-            >
-              Delete
-            </ConfirmButton>
-          </form>
+              label="Delete deal"
+            />
+          </div>
+        ) : (
+          <div className="stack">
+            {!closed && (
+              <section className="panel lead-next" aria-label="Next step">
+                <div>
+                  <div className="kicker">Next step</div>
+                  <div className="lead-next-step">{deal.next_step || <span className="unset">No next step yet</span>}</div>
+                </div>
+                <dl className="lead-next-meta">
+                  <div>
+                    <dt>Due</dt>
+                    <dd>{deal.next_date ? <DueDate date={deal.next_date} today={today} /> : <span className="unset">Not set</span>}</dd>
+                  </div>
+                  <div>
+                    <dt>Expected close</dt>
+                    <dd>{deal.expected_close ? formatDate(deal.expected_close) : <span className="unset">Not set</span>}</dd>
+                  </div>
+                </dl>
+              </section>
+            )}
+            <section className="panel" aria-labelledby={`deal-details-${deal.id}`}>
+              <div className="panel-head">
+                <h2 id={`deal-details-${deal.id}`}>Details</h2>
+                <EditLink href={href} small />
+              </div>
+              <dl className="field-grid">
+                <Field label="Company">{deal.company}</Field>
+                <Field label="Value">{deal.value ? formatPeso(deal.value) : null}</Field>
+                <Field label="Deal type">{deal.deal_type}</Field>
+                <Field label="Expected close">{deal.expected_close && formatDate(deal.expected_close)}</Field>
+                <Field label="Tier">{deal.tier}</Field>
+                <Field label="Source">{deal.source}</Field>
+                <Field label="Created">{formatDate(deal.created_at)}</Field>
+                <Field label="Original lead">
+                  {deal.lead_id && <Link href={`/leads/${deal.lead_id}`}>Open lead</Link>}
+                </Field>
+              </dl>
+            </section>
+          </div>
+        )}
+        <div className="stack">
+          <ContactPanel
+            id={`deal-contact-${deal.id}`}
+            name={deal.contact_name}
+            role={deal.contact_role}
+            phone={deal.contact_phone}
+            email={deal.contact_email}
+            emailStatus={deal.contact_email_status}
+            contactId={deal.contact_id}
+          />
+          <Notes type="deal" id={deal.id} />
         </div>
-      </div>
-      <div className="grid-2">
-        <div>
-          <DealForm deal={deal} contacts={contacts} error={error} />
-          <p className="meta-line">
-            <span>Created {formatDateTime(deal.created_at)}</span>
-            <span>Updated {formatDateTime(deal.updated_at)}</span>
-            {deal.lead_id && <Link href={`/leads/${deal.lead_id}`}>Original lead</Link>}
-            {deal.contact_id && <Link href={`/contacts/${deal.contact_id}`}>{deal.contact_name}</Link>}
-          </p>
-        </div>
-        <Notes type="deal" id={deal.id} />
       </div>
     </>
   );
@@ -160,7 +323,7 @@ export async function LeadView({ id, error, edit }: { id: string; error?: string
         {!editing && (
           <div className="actions">
             {lead.phone && !dnc && (
-              <a href={`tel:${lead.phone.replace(/[^0-9+]/g, "")}`} className="btn">
+              <a href={telHref(lead.phone)} className="btn">
                 Call {lead.phone}
               </a>
             )}
@@ -177,9 +340,7 @@ export async function LeadView({ id, error, edit }: { id: string; error?: string
                 </form>
               )
             )}
-            <Link href={`${href}?edit=1`} className="btn" replace scroll={false}>
-              Edit
-            </Link>
+            <EditLink href={href} />
           </div>
         )}
       </div>
@@ -192,19 +353,14 @@ export async function LeadView({ id, error, edit }: { id: string; error?: string
         {editing ? (
           <div className="stack">
             <LeadForm lead={lead} contacts={contacts} icps={icps} error={error} cancelHref={href} />
-            <div className="danger-zone">
-              <span>Delete this lead and all of its notes.</span>
-              <form action={deleteLead}>
-                <input type="hidden" name="id" value={lead.id} />
-                <ConfirmButton
-                  title="Delete this lead?"
-                  message={`${lead.company} and all of its notes will be removed. You cannot undo this.`}
-                  className="btn small quiet quiet-danger"
-                >
-                  Delete lead
-                </ConfirmButton>
-              </form>
-            </div>
+            <DangerZone
+              action={deleteLead}
+              id={lead.id}
+              text="Delete this lead and all of its notes."
+              title="Delete this lead?"
+              message={`${lead.company} and all of its notes will be removed. You cannot undo this.`}
+              label="Delete lead"
+            />
           </div>
         ) : (
           <div className="stack">
@@ -247,13 +403,11 @@ export async function LeadView({ id, error, edit }: { id: string; error?: string
             <section className="panel" aria-labelledby={`details-${lead.id}`}>
               <div className="panel-head">
                 <h2 id={`details-${lead.id}`}>Details</h2>
-                <Link href={`${href}?edit=1`} className="btn small quiet" replace scroll={false}>
-                  Edit
-                </Link>
+                <EditLink href={href} small />
               </div>
               <dl className="field-grid">
                 <Field label="Business phone">
-                  {lead.phone && <a href={`tel:${lead.phone.replace(/[^0-9+]/g, "")}`}>{lead.phone}</a>}
+                  {lead.phone && <a href={telHref(lead.phone)}>{lead.phone}</a>}
                 </Field>
                 <Field label="Website">
                   {site && (
@@ -283,29 +437,14 @@ export async function LeadView({ id, error, edit }: { id: string; error?: string
           </div>
         )}
         <div className="stack">
-          <section className="panel" aria-labelledby={`contact-${lead.id}`}>
-            <h2 id={`contact-${lead.id}`}>Contact</h2>
-            {lead.contact_name ? (
-              <div className="lead-contact">
-                <PersonChip name={lead.contact_name} sub={lead.contact_role} />
-                {lead.contact_phone && (
-                  <a href={`tel:${lead.contact_phone.replace(/[^0-9+]/g, "")}`} className="tabular">
-                    {lead.contact_phone}
-                  </a>
-                )}
-                {lead.contact_ref_id && (
-                  <Link href={`/contacts/${lead.contact_ref_id}`} className="lead-contact-link">
-                    Open contact
-                  </Link>
-                )}
-                {lead.contact_matched && <p className="dim">Matched by company name. Not linked yet.</p>}
-              </div>
-            ) : (
-              <p className="unset" style={{ margin: 0 }}>
-                No contact yet.
-              </p>
-            )}
-          </section>
+          <ContactPanel
+            id={`contact-${lead.id}`}
+            name={lead.contact_name}
+            role={lead.contact_role}
+            phone={lead.contact_phone}
+            contactId={lead.contact_ref_id}
+            matched={lead.contact_matched}
+          />
           <Notes type="lead" id={lead.id} />
         </div>
       </div>
@@ -313,7 +452,7 @@ export async function LeadView({ id, error, edit }: { id: string; error?: string
   );
 }
 
-export async function ContactView({ id, error }: { id: string; error?: string }) {
+export async function ContactView({ id, error, edit }: { id: string; error?: string; edit?: boolean }) {
   const contactId = parseId(id);
   const ws = await wsId();
   const [contact, deals, leads] = await Promise.all([
@@ -322,79 +461,114 @@ export async function ContactView({ id, error }: { id: string; error?: string })
     leadsForContact(ws, contactId),
   ]);
   if (!contact) notFound();
+  const editing = edit || !!error;
+  const href = `/contacts/${contact.id}`;
+  const linkedin = siteUrl(contact.linkedin);
 
   return (
     <>
       <div className="page-head">
         <div className="record-head">
           <Tile name={contact.name} />
-          <div>
+          <div className="record-title">
             <h1>{contact.name}</h1>
             {(contact.role || contact.company) && (
               <div className="record-meta">
-                <span>{[contact.role, contact.company].filter(Boolean).join(", ")}</span>
-              </div>
-            )}
-            {contact.email && (
-              <div className="record-meta">
-                <span>{contact.email}</span>
-                <EmailStatusTag status={contact.email_status} />
+                <span>{[contact.role, contact.company].filter(Boolean).join(" at ")}</span>
               </div>
             )}
           </div>
         </div>
-        <div className="actions">
-          {contact.email && (
-            <a href={`mailto:${contact.email}`} className="btn">
-              Email
-            </a>
-          )}
-          {contact.phone && (
-            <a href={`tel:${contact.phone}`} className="btn">
-              Call
-            </a>
-          )}
-          {contact.linkedin && (
-            <a href={siteUrl(contact.linkedin) ?? "#"} target="_blank" rel="noreferrer" className="btn">
-              LinkedIn
-            </a>
-          )}
-          <form action={deleteContact}>
-            <input type="hidden" name="id" value={contact.id} />
-            <ConfirmButton
-              title="Delete this contact?"
-              message={`${contact.name} will be removed. Linked deals and leads stay.`}
-            >
-              Delete
-            </ConfirmButton>
-          </form>
-        </div>
+        {!editing && (
+          <div className="actions">
+            {contact.phone && (
+              <a href={telHref(contact.phone)} className="btn">
+                Call {contact.phone}
+              </a>
+            )}
+            {contact.email && (
+              <a href={`mailto:${contact.email}`} className="btn">
+                Email
+              </a>
+            )}
+            {linkedin && (
+              <a href={linkedin} target="_blank" rel="noreferrer" className="btn">
+                LinkedIn
+              </a>
+            )}
+            <EditLink href={href} />
+          </div>
+        )}
       </div>
       <div className="grid-2">
         <div className="stack">
-          <ContactForm contact={contact} error={error} />
+          {editing ? (
+            <>
+              <ContactForm contact={contact} error={error} cancelHref={href} />
+              <DangerZone
+                action={deleteContact}
+                id={contact.id}
+                text="Delete this contact. Linked deals and leads stay."
+                title="Delete this contact?"
+                message={`${contact.name} will be removed. Linked deals and leads stay.`}
+                label="Delete contact"
+              />
+            </>
+          ) : (
+            <section className="panel" aria-labelledby="contact-details">
+              <div className="panel-head">
+                <h2 id="contact-details">Details</h2>
+                <EditLink href={href} small />
+              </div>
+              <dl className="field-grid">
+                <Field label="Email">
+                  {contact.email && (
+                    <span className="lead-contact-email">
+                      <a href={`mailto:${contact.email}`}>{contact.email}</a>
+                      <EmailStatusTag status={contact.email_status} />
+                    </span>
+                  )}
+                </Field>
+                <Field label="Phone">{contact.phone && <a href={telHref(contact.phone)}>{contact.phone}</a>}</Field>
+                <Field label="Role">{contact.role}</Field>
+                <Field label="Company">{contact.company}</Field>
+                <Field label="Preferred channel">{contact.channel}</Field>
+                <Field label="LinkedIn">
+                  {linkedin && (
+                    <a href={linkedin} target="_blank" rel="noreferrer">
+                      {domainOf(contact.linkedin)}
+                    </a>
+                  )}
+                </Field>
+                <Field label="Added">{formatDate(contact.created_at)}</Field>
+              </dl>
+            </section>
+          )}
           <section className="panel" aria-labelledby="linked-title">
-            <h2 id="linked-title">Deals and leads</h2>
+            <h2 id="linked-title">
+              Deals and leads {deals.length + leads.length > 0 && <span className="count-chip">{deals.length + leads.length}</span>}
+            </h2>
             {deals.length === 0 && leads.length === 0 ? (
-              <p className="muted" style={{ margin: 0 }}>
+              <p className="unset" style={{ margin: 0 }}>
                 Nothing linked yet.
               </p>
             ) : (
-              <ul className="list-plain">
+              <ul className="linked-list">
                 {deals.map((d) => (
                   <li key={`d${d.id}`}>
+                    <span className="linked-kind">Deal</span>
                     <Link href={`/deals/${d.id}`}>{d.title}</Link>
-                    <span className="due">
-                      <StageBadge stage={d.stage} />
+                    <span className="linked-end">
                       <span className="muted tabular">{formatPeso(d.value)}</span>
+                      <StageBadge stage={d.stage} />
                     </span>
                   </li>
                 ))}
                 {leads.map((l) => (
                   <li key={`l${l.id}`}>
+                    <span className="linked-kind">Lead</span>
                     <Link href={`/leads/${l.id}`}>{l.company}</Link>
-                    <span className="due">
-                      <span className="tag">Lead</span>
+                    <span className="linked-end">
                       <StatusBadge status={l.status} />
                     </span>
                   </li>

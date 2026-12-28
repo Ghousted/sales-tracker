@@ -444,6 +444,13 @@ export async function moveDeal(id: number, stage: string) {
   return { ok: true };
 }
 
+/** Form version of moveDeal, for the stage track on the deal page. */
+export async function moveDealStage(formData: FormData) {
+  const id = int(formData, "id");
+  if (!id) return;
+  await moveDeal(id, str(formData, "stage") ?? "");
+}
+
 /* ---------- notes ---------- */
 
 const NOTE_PATHS = { deal: "/deals", lead: "/leads", contact: "/contacts" } as const;
