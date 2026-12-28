@@ -21,8 +21,12 @@ export type Lead = {
   contact_name: string | null;
   contact_phone: string | null;
   contact_role: string | null;
+  contact_email: string | null;
+  contact_email_status: string | null;
   contact_ref_id: number | null;
   contact_matched: boolean;
+  /** True when the main contact, or any contact at the same company, has an email. */
+  has_email: boolean;
   icp_id: number | null;
   icp_name: string | null;
   tier: string | null;
@@ -83,13 +87,18 @@ const DEAL_SELECT = `
 const LEAD_SELECT = `
   SELECT l.*, COALESCE(c.id, m.id) AS contact_ref_id, COALESCE(c.name, m.name) AS contact_name,
          COALESCE(c.phone, m.phone) AS contact_phone, COALESCE(c.role, m.role) AS contact_role,
+         COALESCE(c.email, m.email) AS contact_email, COALESCE(c.email_status, m.email_status) AS contact_email_status,
          (c.id IS NULL AND m.id IS NOT NULL) AS contact_matched, i.name AS icp_name,
+         EXISTS (
+           SELECT 1 FROM contacts ec WHERE ec.workspace_id = l.workspace_id AND ec.email IS NOT NULL
+             AND (ec.id = l.contact_id OR lower(trim(ec.company)) = lower(trim(l.company)))
+         ) AS has_email,
          l.created_at::text AS created_at,
          (SELECT d.id FROM deals d WHERE d.lead_id = l.id ORDER BY d.id LIMIT 1) AS deal_id
   FROM leads l LEFT JOIN contacts c ON c.id = l.contact_id AND c.workspace_id = l.workspace_id
   LEFT JOIN icps i ON i.id = l.icp_id
   LEFT JOIN LATERAL (
-    SELECT mc.id, mc.name, mc.phone, mc.role FROM contacts mc
+    SELECT mc.id, mc.name, mc.phone, mc.role, mc.email, mc.email_status FROM contacts mc
     WHERE l.contact_id IS NULL AND l.company IS NOT NULL AND mc.workspace_id = l.workspace_id
       AND lower(trim(mc.company)) = lower(trim(l.company))
     ORDER BY mc.id LIMIT 1

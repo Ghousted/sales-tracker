@@ -1039,6 +1039,8 @@ dialog.modal.confirm {
 /* ---------- lead page ---------- */
 
 .page-sub { color: var(--slate); font-size: 13.5px; margin-top: 6px; }
+.page-sub a { color: inherit; text-decoration: underline; text-decoration-color: var(--smoke); text-underline-offset: 3px; }
+.page-sub a:hover { color: var(--ink); text-decoration-color: var(--ink); }
 .unset { color: var(--ash); }
 .due-today { color: var(--ink); font-weight: 550; }
 .record-title { min-width: 0; }

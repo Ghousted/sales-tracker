@@ -13,6 +13,7 @@ import { plural, points } from "@/lib/text";
 import { PersonChip, Tile } from "@/components/Avatar";
 import { siteUrl } from "@/lib/links";
 import { LogCallButton } from "@/components/ActionDialog";
+import { callContact } from "@/lib/gaps";
 import StageTrack from "@/components/StageTrack";
 
 /** "reyessantos.ph" from "https://www.reyessantos.ph/about". */
@@ -327,7 +328,7 @@ export async function LeadView({ id, error, edit }: { id: string; error?: string
                 Call {lead.phone}
               </a>
             )}
-            {!dnc && lead.status !== "Converted" && <LogCallButton leadId={lead.id} company={lead.company} className="btn" />}
+            {!dnc && lead.status !== "Converted" && <LogCallButton leadId={lead.id} company={lead.company} contact={callContact(lead)} className="btn" />}
             {lead.deal_id ? (
               <Link href={`/deals/${lead.deal_id}`} className="btn">
                 Open deal
@@ -442,6 +443,8 @@ export async function LeadView({ id, error, edit }: { id: string; error?: string
             name={lead.contact_name}
             role={lead.contact_role}
             phone={lead.contact_phone}
+            email={lead.contact_email}
+            emailStatus={lead.contact_email_status}
             contactId={lead.contact_ref_id}
             matched={lead.contact_matched}
           />

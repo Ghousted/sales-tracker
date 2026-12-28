@@ -2,12 +2,12 @@
 
 import { sql } from "@/lib/db";
 import { logActivity, type Agent } from "@/lib/apiAuth";
-import { CHANNELS, DEAL_STAGES, DEAL_TYPES, LEAD_STATUSES, OPEN_STAGES, SOURCES, TIERS } from "@/lib/constants";
+import { CALLABLE_STATUSES, CHANNELS, DEAL_STAGES, DEAL_TYPES, LEAD_STATUSES, OPEN_STAGES, SOURCES, TIERS } from "@/lib/constants";
 import { callQueue, getDeal, getIcp, getLead, listIcps, type Icp } from "@/lib/data";
 import { FetchError, fetchSite } from "@/lib/fetchSite";
 import { todayManila } from "@/lib/format";
 import { findDuplicate, insertLead, insertNote, normalizeLead, normalizePatch, patchLead } from "@/lib/leads";
-import { findContactDuplicate, insertContact, normalizeContact } from "@/lib/contacts";
+import { upsertContact } from "@/lib/contacts";
 import { placeDetails, placesUsage, searchPlaces } from "@/lib/places";
 import { crawlCompany, EMAIL_STATUSES, findEmails } from "@/lib/emailFinder";
 import { findPeople, WebSearchError, webSearchUsage } from "@/lib/webSearch";
@@ -100,23 +100,11 @@ function icpView(i: Icp) {
 }
 
 /** Saves a contact, or returns the existing one with the same email or name and company. */
-async function saveContact(ws: number, raw: Json): Promise<{ id: number; name: string; existing: boolean } | null> {
-  const c = normalizeContact(raw);
-  if (!c) return null;
-  const dup = await findContactDuplicate(ws, c);
-  if (dup) {
-    // Fill in fields the existing contact does not have yet. Never overwrite what is there.
-    await sql(
-      `UPDATE contacts SET role = COALESCE(role, $3), email = COALESCE(email, $4), phone = COALESCE(phone, $5),
-         channel = COALESCE(channel, $6), linkedin = COALESCE(linkedin, $7), company = COALESCE(company, $8),
-         email_status = CASE WHEN email IS NULL THEN $9 ELSE email_status END
-       WHERE id = $1 AND workspace_id = $2`,
-      [dup, ws, c.role, c.email, c.phone, c.channel, c.linkedin, c.company, c.email_status]
-    );
-    return { id: dup, name: c.name, existing: true };
-  }
-  return { id: await insertContact(ws, c), name: c.name, existing: false };
-}
+/** SQL tests for one lead row "l". A contact counts when it is linked, or saved with the same company name. */
+const COMPANY_CONTACT = `ct.workspace_id = l.workspace_id AND (ct.id = l.contact_id OR lower(trim(ct.company)) = lower(trim(l.company)))`;
+const HAS_CONTACT = `EXISTS (SELECT 1 FROM contacts ct WHERE ${COMPANY_CONTACT})`;
+const HAS_EMAIL = `EXISTS (SELECT 1 FROM contacts ct WHERE ${COMPANY_CONTACT} AND ct.email IS NOT NULL)`;
+const HAS_PHONE = `(l.phone IS NOT NULL OR EXISTS (SELECT 1 FROM contacts ct WHERE ${COMPANY_CONTACT} AND ct.phone IS NOT NULL))`;
 
 const DEAL_PROPS = {
   company: str("Company name."),
@@ -357,7 +345,7 @@ export const TOOLS: Tool[] = [
       if (num(a.icp_id)) add("l.icp_id = ?", num(a.icp_id));
       if (typeof a.search === "string" && a.search.trim())
         add("(l.company ILIKE ? OR l.city ILIKE $X OR l.website ILIKE $X)".replace(/\$X/g, `$${params.length + 1}`), `%${a.search.trim()}%`);
-      const missing = { phone: "l.phone IS NULL", contact: "l.contact_id IS NULL", website: "l.website IS NULL", brief: "l.brief IS NULL" } as Record<string, string>;
+      const missing = { phone: "l.phone IS NULL", contact: `NOT ${HAS_CONTACT}`, website: "l.website IS NULL", brief: "l.brief IS NULL" } as Record<string, string>;
       if (typeof a.missing === "string" && missing[a.missing]) where.push(missing[a.missing]);
       const limit = Math.min(200, Math.max(1, Number(a.limit) || 50));
       const rows = await sql(
@@ -368,6 +356,57 @@ export const TOOLS: Tool[] = [
         params
       );
       return { count: rows.length, leads: rows };
+    },
+  },
+  {
+    name: "contact_gaps",
+    title: "Contact gaps",
+    description:
+      "Lists open leads (New, Contacted, Qualifying) that cannot reach a decision maker yet: no named contact, no email, or no phone. Gives counts for all open leads and the leads to fix, best fit first. Use it after add_leads, and before you plan calls.",
+    inputSchema: obj({
+      gap: str("Which gap to list. Default any.", { enum: ["any", "contact", "email", "phone"] }),
+      icp_id: int("Only leads for this ICP."),
+      limit: int("Maximum leads, 1 to 200. Default 50.", { minimum: 1, maximum: 200 }),
+    }),
+    annotations: { readOnlyHint: true },
+    async run(ws, a) {
+      const params: unknown[] = [ws, CALLABLE_STATUSES as unknown as string[]];
+      const where = ["l.workspace_id = $1", "l.status = ANY($2::text[])"];
+      if (num(a.icp_id)) {
+        params.push(num(a.icp_id));
+        where.push(`l.icp_id = $${params.length}`);
+      }
+      const base = `SELECT l.id, l.company, l.status, l.website, l.phone, l.city, l.fit_score, l.icp_id,
+                           ${HAS_CONTACT} AS has_contact, ${HAS_EMAIL} AS has_email, ${HAS_PHONE} AS has_phone
+                    FROM leads l WHERE ${where.join(" AND ")}`;
+      const [counts] = await sql<{ open: number; contact: number; email: number; phone: number }>(
+        `SELECT COUNT(*)::int AS open, COUNT(*) FILTER (WHERE NOT has_contact)::int AS contact,
+                COUNT(*) FILTER (WHERE NOT has_email)::int AS email, COUNT(*) FILTER (WHERE NOT has_phone)::int AS phone
+         FROM (${base}) g`,
+        params
+      );
+      const gap = typeof a.gap === "string" ? a.gap : "any";
+      const filter =
+        gap === "contact" ? "NOT has_contact" : gap === "email" ? "NOT has_email" : gap === "phone" ? "NOT has_phone" : "NOT (has_contact AND has_email AND has_phone)";
+      const limit = Math.min(200, Math.max(1, Number(a.limit) || 50));
+      const rows = await sql<Json & { has_contact: boolean; has_email: boolean; has_phone: boolean }>(
+        `SELECT * FROM (${base}) g WHERE ${filter} ORDER BY fit_score DESC NULLS LAST, id ASC LIMIT ${limit}`,
+        params
+      );
+      const leads = rows.map(({ has_contact, has_email, has_phone, ...l }) => ({
+        ...l,
+        missing: [!has_contact && "contact", !has_email && "email", !has_phone && "phone"].filter(Boolean),
+      }));
+      return {
+        open_leads: counts?.open ?? 0,
+        missing_contact: counts?.contact ?? 0,
+        missing_email: counts?.email ?? 0,
+        missing_phone: counts?.phone ?? 0,
+        count: leads.length,
+        leads,
+        next:
+          "For each lead: read the team or about page with research_company, search the web for people in the ICP roles_to_reach, run find_emails with their names, then save_contacts with lead_id. Use place_details for a missing phone. If you find nobody, add_note on the lead with what you tried.",
+      };
     },
   },
   {
@@ -443,7 +482,7 @@ export const TOOLS: Tool[] = [
         const id = await insertLead(ws, lead);
         const contacts = [];
         for (const c of arr(raw.contacts).slice(0, 10)) {
-          const saved = await saveContact(ws, { company: lead.company, ...c });
+          const saved = await upsertContact(ws, { company: lead.company, ...c });
           if (saved) contacts.push(saved);
         }
         if (contacts[0]) await sql(`UPDATE leads SET contact_id = $1 WHERE id = $2`, [contacts[0].id, id]);
@@ -514,7 +553,7 @@ export const TOOLS: Tool[] = [
           const l = await sql<{ company: string }>(`SELECT company FROM leads WHERE id = $1 AND workspace_id = $2`, [leadId, ws]);
           company = l[0]?.company;
         }
-        const saved = await saveContact(ws, { ...raw, company });
+        const saved = await upsertContact(ws, { ...raw, company });
         if (!saved) {
           results.push({ name: raw.name ?? null, error: "missing name" });
           continue;
@@ -1188,7 +1227,8 @@ Work like this:
 5. Find 1 to 3 real people to reach (see roles_to_reach). Look at the team page first. Then search the web for their LinkedIn profiles: use your own web search with a query like site:linkedin.com/in "<company>" ("<role>" OR "<role>"), or find_people if you have it. Keep only people whose headline (current job) names the company.
 5b. Call find_emails with the website and those names. Save each email with its email_status (found, pattern or guess). Never type an email that find_emails or the site did not give.
 6. Add them with add_leads in batches. Set icp_id to ${icp.id}, a fit_score from 0 to 100, "signals" with the facts that make them a fit, a short "brief" with a suggested opening line, source_url, and the contacts.
-7. Report what you added and what you skipped, with reasons.
+7. Call contact_gaps with icp_id ${icp.id}. A lead is not done until it has a named person with an email or phone. For each gap, try the team page, web search and find_emails again, then save_contacts with lead_id. If you still find nobody, add_note on the lead with what you tried.
+8. Report what you added, what you skipped with reasons, and the contact gaps that are left.
 
 Only use public business information. Never add a company that is marked Do not contact.`;
   return {
@@ -1209,7 +1249,8 @@ export const INSTRUCTIONS = [
   "6. Research each remaining candidate with research_company on its website. Use place_details only when a phone or website is missing.",
   "6b. Find 1 to 3 real people in the ICP roles_to_reach. Read the team page first. Then search the web with your own web search: site:linkedin.com/in \"<company>\" (\"<role>\" OR \"<role>\"). The result titles show name, headline and LinkedIn URL; you do not need to open LinkedIn. If you have no web search, use find_people when it is in your tools. Keep only people whose headline (current job) names the company. Then call find_emails with the website and their names.",
   "7. Run check_duplicates for candidates from other sources, then add_leads with icp_id, fit_score, signals, brief, source_url and contacts.",
-  "8. Report what you added, what you skipped and why, and how many Google requests are left.",
+  "8. Call contact_gaps for the ICP. A lead is not done until it has a named person with an email or phone. For each gap, try the team page, web search and find_emails again, then save_contacts with lead_id. If you still find nobody, add_note on the lead with what you tried.",
+  "9. Report what you added, what you skipped and why, the contact gaps that are left, and how many Google requests are left.",
   "",
   "Google budget: search_places and place_details use 1 request each, count_branches uses 1 to 3. All share one daily limit. Check left_today before you start. Keep about 5 requests for the user. If the limit is near, research the candidates you already have with research_company (free) instead of new searches.",
   "",
@@ -1219,7 +1260,7 @@ export const INSTRUCTIONS = [
   "",
   "ICPs: create_icp drafts a new ICP that stays paused until the user turns it on. update_icp changes fields but cannot turn an ICP on or off, and it keeps no history, so change only what the data supports and tell the user what you changed. Use the improve_icp prompt for that review.",
   "",
-  "Other tools: update_lead and save_contacts enrich leads. list_deals, get_deal, add_deal, update_deal and convert_lead run the pipeline. get_due_today plans the day. fetch_website reads one page. find_emails also works on its own to add emails to existing contacts.",
+  "Other tools: contact_gaps lists open leads with no contact, email or phone. update_lead and save_contacts enrich leads. list_deals, get_deal, add_deal, update_deal and convert_lead run the pipeline. get_due_today plans the day. fetch_website reads one page. find_emails also works on its own to add emails to existing contacts.",
   "",
   "Read-only keys see only the tools that do not change data. Every change is logged with your key name.",
 ].join("\n");

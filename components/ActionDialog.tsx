@@ -8,6 +8,7 @@ import Select from "@/components/Select";
 import SubmitButton from "@/components/SubmitButton";
 import { CALL_OUTCOMES, SCRIPT_CATEGORIES } from "@/lib/constants";
 import type { Script } from "@/lib/data";
+import type { CallContact } from "@/lib/gaps";
 
 /**
  * A small dialog for quick actions (log a call, edit a script) that stays on the current page.
@@ -103,13 +104,65 @@ export function ActionForm({
   );
 }
 
+/** Fields to capture the decision maker during a call. Shows only what the lead still lacks. */
+function DecisionMakerFields({ contact }: { contact: CallContact | null }) {
+  if (!contact) {
+    return (
+      <>
+        <div className="fieldset-title">Decision maker</div>
+        <label className="field">
+          Name
+          <input name="contact_name" placeholder="Who decides on this" autoComplete="off" />
+        </label>
+        <label className="field">
+          Role
+          <input name="contact_role" placeholder="Owner, clinic manager" autoComplete="off" />
+        </label>
+        <label className="field">
+          Email
+          <input type="email" name="contact_email" autoComplete="off" />
+        </label>
+        <label className="field">
+          Direct phone
+          <input type="tel" name="contact_phone" autoComplete="off" />
+        </label>
+      </>
+    );
+  }
+  if (contact.email && contact.phone) return null;
+  const first = contact.name.split(/\s+/)[0];
+  return (
+    <>
+      <div className="fieldset-title">
+        {contact.name}
+        {contact.role ? `, ${contact.role}` : ""}
+      </div>
+      <input type="hidden" name="contact_id" value={contact.id} />
+      {!contact.email && (
+        <label className="field">
+          {first}&rsquo;s email
+          <input type="email" name="contact_email" autoComplete="off" />
+        </label>
+      )}
+      {!contact.phone && (
+        <label className="field">
+          {first}&rsquo;s direct phone
+          <input type="tel" name="contact_phone" autoComplete="off" />
+        </label>
+      )}
+    </>
+  );
+}
+
 export function LogCallButton({
   leadId,
   company,
+  contact = null,
   className = "btn primary",
 }: {
   leadId: number;
   company: string;
+  contact?: CallContact | null;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -132,8 +185,10 @@ export function LogCallButton({
             </label>
             <label className="field full">
               Notes
-              <textarea name="note" rows={3} placeholder="Who you spoke to, what they said, objections" />
+              <textarea name="note" rows={3} placeholder="What they said, objections, best time to call" />
             </label>
+            <DecisionMakerFields contact={contact} />
+            <div className="fieldset-title">Next step</div>
             <label className="field">
               Next step
               <input name="next_step" placeholder="Call back, send checklist" autoComplete="off" />

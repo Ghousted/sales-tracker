@@ -6,7 +6,8 @@ import { useMemo, useState } from "react";
 import { DueDate, EmailStatusTag, Fit, StageBadge, StatusBadge } from "@/components/Badges";
 import Avatar, { PersonChip } from "@/components/Avatar";
 import { DownloadIcon, SearchIcon, SortIcon, TableIcon } from "@/components/Icons";
-import { DEAL_STAGES, LEAD_STATUSES, TIERS } from "@/lib/constants";
+import { CALLABLE_STATUSES, DEAL_STAGES, LEAD_STATUSES, TIERS } from "@/lib/constants";
+import { contactGaps, type ContactGap } from "@/lib/gaps";
 import type { Contact, Deal, Lead } from "@/lib/data";
 import { formatPeso } from "@/lib/format";
 import { useSort, type SortDir } from "@/components/useSort";
@@ -288,17 +289,20 @@ export function LeadsTable({
   today,
   icps = [],
   initialIcp = "",
+  initialGap = "",
 }: {
   leads: Lead[];
   today: string;
   icps?: { id: number; name: string }[];
   initialIcp?: string;
+  initialGap?: ContactGap | "";
 }) {
   const row = useRowNav();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [tier, setTier] = useState("");
   const [icp, setIcp] = useState(initialIcp);
+  const [gap, setGap] = useState<ContactGap | "">(initialGap);
   const filtered = useMemo(
     () =>
       leads.filter(
@@ -306,17 +310,19 @@ export function LeadsTable({
           (!status || l.status === status) &&
           (!tier || l.tier === tier) &&
           (!icp || String(l.icp_id ?? "") === icp) &&
+          (!gap || ((CALLABLE_STATUSES as readonly string[]).includes(l.status) && contactGaps(l).includes(gap))) &&
           matches(q, l.icp_name, l.company, l.contact_name, l.contact_phone, l.phone, l.city, l.website, l.source, l.next_step)
       ),
-    [leads, q, status, tier, icp]
+    [leads, q, status, tier, icp, gap]
   );
   const { sorted, toggle, key, dir } = useSort(filtered, "created_at", "desc");
-  const isFiltered = !!(q || status || tier || icp);
+  const isFiltered = !!(q || status || tier || icp || gap);
   const clear = () => {
     setQ("");
     setStatus("");
     setTier("");
     setIcp("");
+    setGap("");
   };
   const th = { sortKey: key, dir, toggle };
 
@@ -337,6 +343,12 @@ export function LeadsTable({
             ))}
           </select>
         )}
+        <select aria-label="Contact info" value={gap} onChange={(e) => setGap(e.target.value as ContactGap | "")}>
+          <option value="">Any contact info</option>
+          <option value="contact">Needs a contact</option>
+          <option value="email">Needs an email</option>
+          <option value="phone">Needs a phone</option>
+        </select>
         {isFiltered && (
           <button type="button" className="btn quiet small clear" onClick={clear}>
             Clear
@@ -384,7 +396,7 @@ export function LeadsTable({
                   <td className="num nw m-side2"><Fit score={l.fit_score} /></td>
                   <td className="step"><NextStep step={l.next_step} date={l.next_date} today={today} /></td>
                   <td className="contact">
-                    {l.contact_name ? <PersonChip name={l.contact_name} /> : l.phone ? <span className="muted">Main line</span> : null}
+                    {l.contact_name ? <PersonChip name={l.contact_name} /> : <span className="unset">No contact</span>}
                     {l.contact_matched && <span className="dim" title="Matched by company name. Not linked yet."> *</span>}
                     {(l.contact_phone || l.phone) && (
                       <a className="sub" href={`tel:${(l.contact_phone || l.phone || "").replace(/[^0-9+]/g, "")}`} onClick={(e) => e.stopPropagation()}>

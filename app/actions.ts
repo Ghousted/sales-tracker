@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { seedScripts, sql } from "@/lib/db";
 import { signSession, SESSION_MAX_AGE } from "@/lib/session";
 import { insertLead, insertNote, normalizeLead, updateLead } from "@/lib/leads";
-import { insertContact, normalizeContact, updateContact } from "@/lib/contacts";
+import { insertContact, normalizeContact, updateContact, upsertContact } from "@/lib/contacts";
 import {
   allowedEmails,
   ensureUser,
@@ -486,27 +486,79 @@ function failure(err: unknown): ActionResult {
   return { ok: false, error: "Something went wrong while saving. Please try again." };
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Saves the person you learned about on a call and links them to the lead.
+ * With contact_id, it fills the empty email and phone of that contact.
+ * With contact_name, it saves a new contact (or fills the same one) at the lead's company.
+ * Returns the name for the call note, or null when the form named nobody.
+ */
+async function saveCallContact(ws: number, leadId: number, fd: FormData): Promise<string | null> {
+  const lead = (
+    await sql<{ company: string; contact_id: number | null }>(
+      `SELECT company, contact_id FROM leads WHERE id = $1 AND workspace_id = $2`,
+      [leadId, ws]
+    )
+  )[0];
+  if (!lead) return null;
+  const email = str(fd, "contact_email")?.toLowerCase() ?? null;
+  const phone = str(fd, "contact_phone");
+  const existingId = int(fd, "contact_id");
+  let id: number | null = null;
+  let label: string | null = null;
+
+  if (existingId) {
+    const rows = await sql<{ id: number; name: string }>(
+      `UPDATE contacts SET email = COALESCE(email, $3), phone = COALESCE(phone, $4)
+       WHERE id = $1 AND workspace_id = $2 RETURNING id, name`,
+      [existingId, ws, email, phone?.slice(0, 60) ?? null]
+    );
+    id = rows[0]?.id ?? null;
+    if (id && (email || phone)) label = rows[0].name;
+  } else {
+    const name = str(fd, "contact_name");
+    if (!name) return null;
+    const role = str(fd, "contact_role");
+    const saved = await upsertContact(ws, { name, role, email, phone, company: lead.company });
+    if (!saved) return null;
+    id = saved.id;
+    label = role ? `${saved.name}, ${role}` : saved.name;
+  }
+  if (id && !lead.contact_id) {
+    await sql(`UPDATE leads SET contact_id = $1 WHERE id = $2 AND workspace_id = $3 AND contact_id IS NULL`, [id, leadId, ws]);
+  }
+  return label;
+}
+
 /** Logs a cold call on a lead: adds a note, updates status, last contacted, and next step. */
 export async function logCall(formData: FormData): Promise<ActionResult> {
   const ws = await wsId();
   const id = int(formData, "lead_id");
   const outcome = oneOf(str(formData, "outcome"), CALL_OUTCOMES);
   if (!id || !outcome) return { ok: false, error: "Please choose how the call went." };
+  const email = str(formData, "contact_email");
+  if (email && !EMAIL_RE.test(email)) return { ok: false, error: "Check the email address." };
+  if (!str(formData, "contact_id") && !str(formData, "contact_name") && (email || str(formData, "contact_phone") || str(formData, "contact_role")))
+    return { ok: false, error: "Add the name of the decision maker, or clear their details." };
   const note = str(formData, "note");
   const nextStep = str(formData, "next_step");
   const nextDate = date(formData, "next_date");
   try {
-    await sql(
+    const owned = await sql(
       `UPDATE leads SET
          last_contacted = $2,
          status = CASE WHEN $3::text IS NULL OR status = 'Converted' THEN status ELSE $3 END,
          next_step = COALESCE($4, next_step),
          next_date = CASE WHEN $4::text IS NOT NULL OR $5::date IS NOT NULL THEN $5::date ELSE next_date END
-       WHERE id = $1 AND workspace_id = $6`,
+       WHERE id = $1 AND workspace_id = $6 RETURNING id`,
       [id, todayManila(), OUTCOME_STATUS[outcome], nextStep, nextDate, ws]
     );
-    const owned = await sql(`SELECT 1 FROM leads WHERE id=$1 AND workspace_id=$2`, [id, ws]);
-    if (owned.length) await insertNote(ws, "lead", id, `Call: ${outcome}${note ? `\n${note}` : ""}`);
+    if (owned.length) {
+      const person = await saveCallContact(ws, id, formData);
+      const lines = [`Call: ${outcome}`, person ? `Contact: ${person}` : null, note].filter(Boolean);
+      await insertNote(ws, "lead", id, lines.join("\n"));
+    }
     refreshAll();
     revalidatePath(`/leads/${id}`);
     return { ok: true, id };

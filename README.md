@@ -37,7 +37,7 @@ Tools:
 
 - Research: `get_workspace` (company, ICPs, pipeline, Google requests left today), `list_icps`, `icp_insights`, `search_places`, `place_details`, `count_branches`, `research_company`, `find_people`, `find_emails`, `fetch_website`, `check_duplicates`.
 - ICPs: `create_icp` (starts paused until a person turns it on), `update_icp`.
-- Leads and contacts: `list_leads`, `get_lead`, `add_leads` (with nested contacts), `update_lead`, `save_contacts`, `list_contacts`, `add_note`.
+- Leads and contacts: `list_leads`, `get_lead`, `contact_gaps` (open leads with no contact, email or phone), `add_leads` (with nested contacts), `update_lead`, `save_contacts`, `list_contacts`, `add_note`.
 - Pipeline: `list_deals`, `get_deal`, `add_deal`, `update_deal`, `convert_lead`, `get_due_today`.
 
 Prompts: `find_leads` gives an agent a full workflow for one ICP. `improve_icp` updates an ICP from what converted and what was not a fit.

@@ -6,6 +6,7 @@ import { callQueue, type Lead } from "@/lib/data";
 import { formatDate, todayManila } from "@/lib/format";
 import { siteUrl } from "@/lib/links";
 import { plural, points, shortTier } from "@/lib/text";
+import { callContact } from "@/lib/gaps";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Calls" };
@@ -29,11 +30,13 @@ function CallCard({ l, today }: { l: Lead; today: string }) {
           {meta.length > 0 && <span>{meta.join(" · ")}</span>}
           <Fit score={l.fit_score} />
         </div>
-        {l.contact_name && (
+        {l.contact_name ? (
           <div className="call-ask">
             Ask for <strong>{l.contact_name}</strong>
             {l.contact_role ? `, ${l.contact_role}` : ""}
           </div>
+        ) : (
+          <div className="call-ask unset">No decision maker yet. Ask who decides, then add them in Log call.</div>
         )}
         {(l.brief || signals.length > 0) && (
           <dl className="call-prep">
@@ -72,7 +75,7 @@ function CallCard({ l, today }: { l: Lead; today: string }) {
         </div>
         <div className="call-last">{l.last_contacted ? `Last call ${formatDate(l.last_contacted)}` : "Never called"}</div>
         <div className="call-buttons">
-          <LogCallButton leadId={l.id} company={l.company} className="btn small" />
+          <LogCallButton leadId={l.id} company={l.company} contact={callContact(l)} className="btn small" />
           {site && (
             <a className="btn small quiet" href={site} target="_blank" rel="noreferrer">
               Website
@@ -107,12 +110,12 @@ export default async function CallsPage() {
   const later = leads.filter((l) => !(l.next_date && l.next_date <= today));
   const fresh = leads.filter((l) => !l.last_contacted).length;
   const noPhone = leads.filter((l) => !l.phone && !l.contact_phone).length;
+  const noContact = leads.filter((l) => !l.contact_name).length;
 
   const summary = [
     plural(leads.length, "lead"),
     due.length ? `${due.length} due` : null,
     fresh ? `${fresh} never called` : null,
-    noPhone ? `${noPhone} with no phone` : null,
   ].filter(Boolean);
 
   return (
@@ -120,7 +123,23 @@ export default async function CallsPage() {
       <div className="page-head">
         <div>
           <h1>Calls</h1>
-          {leads.length > 0 && <div className="page-sub">{summary.join(" · ")}</div>}
+          {leads.length > 0 && (
+            <div className="page-sub">
+              {summary.join(" · ")}
+              {noContact > 0 && (
+                <>
+                  {" · "}
+                  <Link href="/leads?gap=contact">{noContact} with no contact</Link>
+                </>
+              )}
+              {noPhone > 0 && (
+                <>
+                  {" · "}
+                  <Link href="/leads?gap=phone">{noPhone} with no phone</Link>
+                </>
+              )}
+            </div>
+          )}
         </div>
         <div className="actions">
           <Link href="/scripts#cold-call" className="btn">

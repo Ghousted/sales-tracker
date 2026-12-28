@@ -71,3 +71,27 @@ export async function findContactDuplicate(ws: number, c: ContactInput): Promise
   );
   return rows[0]?.id ?? null;
 }
+
+/**
+ * Saves a contact, or fills the empty fields of the same contact when it exists already.
+ * It never overwrites a field that has a value.
+ */
+export async function upsertContact(
+  ws: number,
+  raw: Record<string, unknown>
+): Promise<{ id: number; name: string; existing: boolean } | null> {
+  const c = normalizeContact(raw);
+  if (!c) return null;
+  const dup = await findContactDuplicate(ws, c);
+  if (dup) {
+    await sql(
+      `UPDATE contacts SET role = COALESCE(role, $3), email = COALESCE(email, $4), phone = COALESCE(phone, $5),
+         channel = COALESCE(channel, $6), linkedin = COALESCE(linkedin, $7), company = COALESCE(company, $8),
+         email_status = CASE WHEN email IS NULL THEN $9 ELSE email_status END
+       WHERE id = $1 AND workspace_id = $2`,
+      [dup, ws, c.role, c.email, c.phone, c.channel, c.linkedin, c.company, c.email_status]
+    );
+    return { id: dup, name: c.name, existing: true };
+  }
+  return { id: await insertContact(ws, c), name: c.name, existing: false };
+}
