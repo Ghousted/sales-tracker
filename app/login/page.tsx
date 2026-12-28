@@ -1,5 +1,6 @@
 import { login } from "@/app/actions";
 import SubmitButton from "@/components/SubmitButton";
+import Logo from "@/components/Logo";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Sign in" };
@@ -13,9 +14,7 @@ export default async function LoginPage({
   return (
     <main className="login-wrap">
       <form action={login} className="login-card">
-        <span className="brand-mark" aria-hidden="true">
-          S
-        </span>
+        <Logo className="brand-mark" />
         <h1>Sales Tracker</h1>
         <p>Sign in with an approved email.</p>
         {error === "1" && (

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Logo from "@/components/Logo";
 import Nav, { type NavCounts } from "@/components/Nav";
 import Shortcuts from "@/components/Shortcuts";
 import Topbar from "@/components/Topbar";
@@ -41,9 +42,7 @@ export default async function MainLayout({
       <div className="shell">
         <aside className="sidebar" aria-label="Sidebar">
           <Link href="/pipeline" className="brand">
-            <span className="brand-mark" aria-hidden="true">
-              S
-            </span>
+            <Logo className="brand-mark" />
             Sales Tracker
           </Link>
           <SidebarSearch />
